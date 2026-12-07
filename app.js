@@ -192,14 +192,25 @@ function taskActions(t, date, li) {
     const timer = el("span", "timer");
     timer.dataset.started = o.startedAt;
     timer.dataset.duration = String(o.timerDuration);
+    timer.append(el("span", "timer-dot"), el("span", "timer-digits"));
     updateTimerNode(timer);
-    const finish = el("button", "btn small primary", "Завершить");
+    const finish = el("button", "btn small primary finish");
     finish.type = "button";
-    finish.addEventListener("click", () => finishTask(t.id));
+    finish.setAttribute("aria-label", "Завершить");
+    // Буквы по отдельности — чтобы слово «вырисовывалось» при старте.
+    [..."Завершить"].forEach((ch, i) => {
+      const l = el("span", "letter", ch);
+      l.style.setProperty("--i", i);
+      l.setAttribute("aria-hidden", "true");
+      finish.append(l);
+    });
+    finish.addEventListener("click", () => finishTask(t.id, finish));
     box.append(timer, finish);
   } else if (status === "done") {
     const btn = el("button", "check");
     btn.type = "button";
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.5 4.5 8.5-9.5" pathLength="20"/></svg>';
+    if (flash.fromW) btn.style.setProperty("--from-w", flash.fromW + "px");
     btn.setAttribute("aria-pressed", "true");
     btn.setAttribute("aria-label", `Выполнено: ${t.title}. Нажмите дважды, чтобы вернуть в план`);
     btn.addEventListener("click", () => {
@@ -225,7 +236,52 @@ function taskActions(t, date, li) {
 }
 
 // Одноразовые анимации: какую строку подсветить при следующей отрисовке.
-const flash = { added: null, done: null, started: null };
+const flash = { added: null, done: null, started: null, fromW: null };
+
+// FLIP: запоминаем положение строк до перерисовки…
+function snapshotRows(list) {
+  const map = new Map();
+  list.querySelectorAll(".task[data-id]").forEach(r => map.set(r.dataset.id, r.getBoundingClientRect()));
+  return map;
+}
+
+// …и после перерисовки плавно переводим их из старого положения в новое.
+// Новая задача появляется у верхнего края списка и «спускается» на своё место.
+function playFlip(list, before, addedId) {
+  const listTop = list.getBoundingClientRect().top;
+  const easing = "cubic-bezier(.3, .8, .3, 1)";
+  let addedRow = null, travel = 0;
+  if (addedId) {
+    addedRow = list.querySelector(`.task[data-id="${CSS.escape(addedId)}"]`);
+    if (addedRow) travel = addedRow.getBoundingClientRect().top - listTop;
+  }
+  const duration = Math.min(900, 450 + travel * 0.6);
+
+  list.querySelectorAll(".task[data-id]").forEach(row => {
+    if (row === addedRow) return;
+    const old = before.get(row.dataset.id);
+    if (!old) return;
+    const now = row.getBoundingClientRect();
+    const dy = old.top - now.top;
+    const frames = [];
+    if (dy) frames.push({ transform: `translateY(${dy}px)` }, { transform: "none" });
+    if (frames.length) row.animate(frames, { duration, easing });
+    if (Math.abs(old.height - now.height) > 1) {
+      row.animate([{ height: old.height + "px", overflow: "hidden" }, { height: now.height + "px", overflow: "hidden" }],
+        { duration: 350, easing });
+    }
+  });
+
+  if (addedRow) {
+    addedRow.classList.add("is-flying");
+    const a = addedRow.animate([
+      { transform: `translateY(${-travel - 12}px) scale(.97)`, opacity: 0, offset: 0 },
+      { transform: `translateY(${-travel}px) scale(1)`, opacity: 1, offset: travel ? .25 : 1 },
+      { transform: "none", opacity: 1, offset: 1 },
+    ], { duration: travel ? duration + 150 : 350, easing });
+    a.onfinish = a.oncancel = () => addedRow.classList.remove("is-flying");
+  }
+}
 
 function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -234,7 +290,6 @@ function prefersReducedMotion() {
 function taskRow(t, { date, isNext, withCheck }) {
   const li = el("li", "task");
   li.dataset.id = t.id;
-  if (flash.added === t.id) li.classList.add("anim-in");
   if (withCheck && flash.done === t.id) li.classList.add("anim-done");
   if (withCheck && flash.started === t.id) li.classList.add("anim-start");
   const done = withCheck && isDone(t, date);
@@ -248,7 +303,9 @@ function taskRow(t, { date, isNext, withCheck }) {
 
   open.append(el("span", "task-time", t.startTime));
   const body = el("div", "task-body");
-  body.append(el("p", "task-title", t.title));
+  const title = el("p", "task-title");
+  title.append(el("span", null, t.title));
+  body.append(title);
   const meta = el("p", "task-meta");
   meta.append(
     el("span", null, formatDays(t.repeatDays)),
@@ -274,6 +331,8 @@ function render() {
     now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
 
   const list = document.getElementById("task-list");
+  const animate = (flash.added || flash.done || flash.started) && !prefersReducedMotion();
+  const before = animate ? snapshotRows(list) : null;
   const tasks = todayTasks();
   const statusOf = t => (Store.findOccurrence(t.id, date) || { status: "planned" }).status;
   const next = tasks.find(t => statusOf(t) === "planned" && toMinutes(t.startTime) >= nowMin);
@@ -308,7 +367,8 @@ function render() {
   document.getElementById("other-count").textContent = others.length;
   const otherList = document.getElementById("other-list");
   otherList.replaceChildren(...others.map(t => taskRow(t, { date, isNext: false, withCheck: false })));
-  flash.added = flash.done = flash.started = null;
+  if (before) playFlip(list, before, flash.added);
+  flash.added = flash.done = flash.started = flash.fromW = null;
 }
 
 /* ================= Форма задачи ================= */
@@ -335,6 +395,7 @@ function setupForm() {
     input.name = "day";
     input.value = String(d);
     label.append(input, el("span", null, DAY_NAMES[d]));
+    input.addEventListener("change", e => { if (e.isTrusted) input.nextElementSibling.style.removeProperty("--d"); });
     daysBox.append(label);
   }
 
@@ -345,7 +406,11 @@ function setupForm() {
   document.querySelectorAll("[data-preset]").forEach(btn => {
     btn.addEventListener("click", () => {
       const preset = { all: [0, 1, 2, 3, 4, 5, 6], weekdays: [1, 2, 3, 4, 5], weekend: [6, 0] }[btn.dataset.preset];
-      form.querySelectorAll("input[name=day]").forEach(i => { i.checked = preset.includes(Number(i.value)); });
+      // Лёгкая «волна» от середины недели к краям.
+      form.querySelectorAll("input[name=day]").forEach((i, idx) => {
+        i.nextElementSibling.style.setProperty("--d", `${Math.abs(idx - 3) * 30}ms`);
+        i.checked = preset.includes(Number(i.value));
+      });
     });
   });
 
@@ -377,6 +442,7 @@ function openTaskForm(taskId) {
   F.goalId.value = t && t.goalId ? t.goalId : "";
 
   dialog.showModal();
+  TimePicker.set(F.startTime.value);
   if (!t) F.title.focus();
 }
 
@@ -436,6 +502,86 @@ function onDelete() {
   }
 }
 
+/* ================= Барабан выбора времени ================= */
+
+const TimePicker = {
+  hours: Array.from({ length: 24 }, (_, i) => i),
+  minutes: Array.from({ length: 12 }, (_, i) => i * 5),
+
+  setup() {
+    this.root = document.getElementById("time-picker");
+    this.wheels = {
+      h: this.build(this.root.querySelector('[data-unit="h"]'), this.hours),
+      m: this.build(this.root.querySelector('[data-unit="m"]'), this.minutes),
+    };
+  },
+
+  build(node, values) {
+    const items = values.map(v => {
+      const it = el("div", "wheel-item", String(v).padStart(2, "0"));
+      it.setAttribute("role", "option");
+      it.addEventListener("click", () => this.scrollTo(wheel, values.indexOf(v), true));
+      node.append(it);
+      return it;
+    });
+    const wheel = { node, values, items, index: 0 };
+    const itemH = () => items[0].offsetHeight || 36;
+
+    let raf = 0, settle = 0;
+    node.addEventListener("scroll", () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => this.paint(wheel));
+      clearTimeout(settle);
+      settle = setTimeout(() => this.commit(wheel), 90);
+    }, { passive: true });
+
+    node.addEventListener("keydown", e => {
+      const step = { ArrowUp: -1, ArrowDown: 1, PageUp: -3, PageDown: 3 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      this.scrollTo(wheel, Math.max(0, Math.min(values.length - 1, wheel.index + step)), true);
+    });
+    wheel.itemH = itemH;
+    return wheel;
+  },
+
+  // Объём: элементы дальше от центра поворачиваются и бледнеют, как у барабана.
+  paint(wheel) {
+    const h = wheel.itemH();
+    const center = wheel.node.scrollTop / h;
+    wheel.items.forEach((it, i) => {
+      const d = i - center;
+      if (Math.abs(d) > 3) { it.style.transform = ""; return; }
+      it.style.transform = `rotateX(${d * -18}deg) scale(${1 - Math.abs(d) * 0.06})`;
+      it.style.opacity = String(1 - Math.min(Math.abs(d), 3) * 0.22);
+    });
+    const idx = Math.round(center);
+    wheel.items.forEach((it, i) => it.classList.toggle("is-selected", i === idx));
+  },
+
+  commit(wheel) {
+    const idx = Math.max(0, Math.min(wheel.values.length - 1, Math.round(wheel.node.scrollTop / wheel.itemH())));
+    if (idx !== wheel.index && navigator.vibrate) navigator.vibrate(4);
+    wheel.index = idx;
+    const p = n => String(n).padStart(2, "0");
+    F.startTime.value = `${p(this.hours[this.wheels.h.index])}:${p(this.minutes[this.wheels.m.index])}`;
+    wheel.items.forEach((it, i) => it.setAttribute("aria-selected", String(i === idx)));
+  },
+
+  scrollTo(wheel, idx, smooth) {
+    wheel.index = idx;
+    wheel.node.scrollTo({ top: idx * wheel.itemH(), behavior: smooth && !prefersReducedMotion() ? "smooth" : "auto" });
+    if (!smooth) { this.paint(wheel); this.commit(wheel); }
+  },
+
+  set(hhmm) {
+    const [h, m] = hhmm.split(":").map(Number);
+    this.scrollTo(this.wheels.h, h, false);
+    // Минуты округляем до шага 5.
+    this.scrollTo(this.wheels.m, Math.round(m / 5) % 12, false);
+  },
+};
+
 /* ================= Выполнение: старт, таймер, завершение ================= */
 
 const startDialog = document.getElementById("start-dialog");
@@ -483,13 +629,13 @@ function setupStartDialog() {
     flash.started = taskId;
     startDialog.close();
     render();
-    ensureNotificationPermission();
   });
 }
 
-function finishTask(taskId) {
+function finishTask(taskId, button) {
   const o = Store.findOccurrence(taskId, dateKey());
   if (!o || o.status !== "started") return;
+  if (button) flash.fromW = button.offsetWidth;
   o.status = "done";
   o.finishedAt = new Date().toISOString();
   Store.save();
@@ -503,7 +649,8 @@ function updateTimerNode(node) {
   const started = new Date(node.dataset.started).getTime();
   const durationMs = Number(node.dataset.duration) * 60000;
   const left = started + durationMs - Date.now();
-  node.textContent = left >= 0 ? formatClock(left) : `+${formatClock(left)}`;
+  const digits = node.querySelector(".timer-digits") || node;
+  digits.textContent = left >= 0 ? formatClock(left) : `+${formatClock(left)}`;
   node.classList.toggle("is-over", left < 0);
 }
 
@@ -549,15 +696,6 @@ function closePastDays() {
 
 /* ================= Напоминания (пока приложение открыто) ================= */
 
-function ensureNotificationPermission() {
-  if (!("Notification" in window) || Notification.permission !== "default") return;
-  Notification.requestPermission().then(renderNotifyButton);
-}
-
-function renderNotifyButton() {
-  const btn = document.getElementById("notify-btn");
-  btn.hidden = !("Notification" in window) || Notification.permission !== "default";
-}
 
 // Показывает напоминание один раз за ключ: системное уведомление, если разрешено,
 // и всегда — баннер внутри приложения.
@@ -566,7 +704,7 @@ function notifyOnce(key, title, body) {
   Store.data.notified[key] = true;
   Store.save();
 
-  if ("Notification" in window && Notification.permission === "granted") {
+  if (Settings.data.notifications && "Notification" in window && Notification.permission === "granted") {
     try { new Notification(title, { body, tag: key }); } catch (e) { /* iOS вне PWA */ }
   }
   showBanner(title, body);
@@ -597,6 +735,170 @@ function checkReminders() {
       notifyOnce(`${date}|${t.id}|start`, `Пора начинать: ${t.title}`, "Откройте задачу и нажмите «Начать».");
     }
   }
+}
+
+/* ================= Настройки ================= */
+
+const LIGHT_SHADES = [
+  { id: "light",  name: "Светло-серый", bg: "#f6f5f2", card: "#ffffff" },
+  { id: "gray",   name: "Серый",        bg: "#e4e4e8", card: "#f4f4f6" },
+  { id: "pastel", name: "Пастельный",   bg: "pastel",  card: "#ffffff" },
+  { id: "white",  name: "Белый",        bg: "#ffffff", card: "#ffffff" },
+];
+const DARK_SHADES = [
+  { id: "gray",  name: "Серый",        bg: "#2c2c30", card: "#3a3a3f" },
+  { id: "dark",  name: "Тёмно-серый",  bg: "#1c1c1e", card: "#2a2a2d" },
+  { id: "black", name: "Чёрный",       bg: "#000000", card: "#141416" },
+];
+const ACCENTS = [
+  ["Синий", "#2f6fed"], ["Фиолетовый", "#7b5cf0"], ["Розовый", "#e0529c"],
+  ["Красный", "#e5484d"], ["Оранжевый", "#f07c2b"], ["Жёлтый", "#e8b100"],
+  ["Зелёный", "#2e9e5b"], ["Бирюзовый", "#12a5a0"], ["Графит", "#5f6b7a"],
+];
+
+const Settings = {
+  KEY: "planner.settings",
+  data: null,
+  defaults: { mode: "auto", lightShade: "light", darkShade: "dark", accent: "#2f6fed", notifications: false },
+
+  load() {
+    try { this.data = { ...this.defaults, ...JSON.parse(localStorage.getItem(this.KEY) || "{}") }; }
+    catch (e) { this.data = { ...this.defaults }; }
+  },
+  save() { localStorage.setItem(this.KEY, JSON.stringify(this.data)); },
+  set(patch) { Object.assign(this.data, patch); this.save(); this.apply(); this.renderControls(); },
+
+  isDark() {
+    const m = this.data.mode;
+    return m === "dark" || (m === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  },
+
+  apply() {
+    const h = document.documentElement;
+    const dark = this.isDark();
+    h.dataset.theme = dark ? "dark" : "light";
+    h.dataset.shade = dark ? this.data.darkShade : this.data.lightShade;
+    h.style.setProperty("--accent", this.data.accent);
+    h.style.setProperty("--on-accent", isLight(this.data.accent) ? "#1c1c1e" : "#ffffff");
+    // Цвет строки состояния браузера/iPhone = цвет фона.
+    requestAnimationFrame(() => {
+      document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body).backgroundColor;
+    });
+  },
+
+  setup() {
+    this.load();
+    this.apply();
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.apply());
+
+    document.querySelectorAll("#mode-control [data-mode]").forEach(b =>
+      b.addEventListener("click", () => this.set({ mode: b.dataset.mode })));
+
+    const swatch = (shade, key, theme) => {
+      const b = el("button", "swatch");
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      b.dataset.key = key; b.dataset.value = shade.id;
+      const preview = el("span", "swatch-preview");
+      const pastel = c => `color-mix(in srgb, var(--accent) ${c}, #ffffff)`;
+      preview.style.setProperty("--pv-bg", shade.bg === "pastel" ? pastel("12%") : shade.bg);
+      preview.style.setProperty("--pv-card", shade.bg === "pastel" ? pastel("4%") : shade.card);
+      preview.append(el("span", "swatch-card"));
+      b.append(preview, el("span", "swatch-name", shade.name));
+      b.addEventListener("click", () => {
+        // Выбор оттенка заодно переключает режим, чтобы результат было видно сразу.
+        const mode = this.data.mode === "auto" && (theme === "dark") === this.isDark() ? "auto" : theme;
+        this.set({ [key]: shade.id, mode });
+      });
+      return b;
+    };
+    document.getElementById("light-shades").append(...LIGHT_SHADES.map(s => swatch(s, "lightShade", "light")));
+    document.getElementById("dark-shades").append(...DARK_SHADES.map(s => swatch(s, "darkShade", "dark")));
+
+    const accents = document.getElementById("accents");
+    for (const [name, color] of ACCENTS) {
+      const b = el("button", "accent-dot");
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-label", name);
+      b.title = name;
+      b.dataset.value = color;
+      b.style.setProperty("--c", color);
+      b.addEventListener("click", () => this.set({ accent: color }));
+      accents.append(b);
+    }
+    // Свой цвет
+    const custom = el("label", "accent-dot custom");
+    custom.title = "Свой цвет";
+    const picker = el("input");
+    picker.type = "color";
+    picker.setAttribute("aria-label", "Свой цвет");
+    picker.addEventListener("input", () => this.set({ accent: picker.value }));
+    custom.append(picker);
+    accents.append(custom);
+
+    const sw = document.getElementById("notify-switch");
+    sw.addEventListener("change", async () => {
+      if (!sw.checked) { this.set({ notifications: false }); return; }
+      if (!("Notification" in window)) { sw.checked = false; this.renderControls(); return; }
+      let perm = Notification.permission;
+      if (perm === "default") perm = await Notification.requestPermission();
+      this.set({ notifications: perm === "granted" });
+    });
+
+    this.renderControls();
+  },
+
+  renderControls() {
+    const d = this.data;
+    document.querySelectorAll("#mode-control [data-mode]").forEach(b =>
+      b.setAttribute("aria-checked", String(b.dataset.mode === d.mode)));
+    document.querySelectorAll(".swatch").forEach(b =>
+      b.setAttribute("aria-checked", String(d[b.dataset.key] === b.dataset.value)));
+    let matched = false;
+    document.querySelectorAll(".accent-dot[data-value]").forEach(b => {
+      const on = b.dataset.value.toLowerCase() === d.accent.toLowerCase();
+      matched ||= on;
+      b.setAttribute("aria-checked", String(on));
+    });
+    const custom = document.querySelector(".accent-dot.custom");
+    custom.classList.toggle("is-on", !matched);
+    custom.style.setProperty("--c", matched ? "transparent" : d.accent);
+    custom.querySelector("input").value = d.accent;
+
+    const sw = document.getElementById("notify-switch");
+    const hint = document.getElementById("notify-hint");
+    const supported = "Notification" in window;
+    const perm = supported ? Notification.permission : "unsupported";
+    sw.checked = d.notifications && perm === "granted";
+    sw.disabled = !supported;
+    hint.textContent =
+      !supported ? "Этот браузер не поддерживает уведомления. На iPhone они заработают после установки приложения на экран «Домой»."
+      : perm === "denied" ? "Уведомления запрещены в браузере. Разрешите их для этого сайта в настройках браузера."
+      : sw.checked ? "Придут за N минут до начала, в момент начала и когда выйдет время таймера."
+      : "Сейчас напоминания видны только баннером внутри приложения.";
+  },
+};
+
+function isLight(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => {
+    v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45;
+}
+
+/* ================= Разделы ================= */
+
+function setupViews() {
+  document.querySelectorAll(".tab[data-view]").forEach(tab => {
+    tab.addEventListener("click", () => {
+      if (tab.disabled || tab.classList.contains("is-active")) return;
+      document.querySelectorAll(".tab").forEach(t => t.classList.toggle("is-active", t === tab));
+      document.querySelectorAll(".view").forEach(v => { v.hidden = v.id !== `view-${tab.dataset.view}`; });
+      window.scrollTo(0, 0);
+    });
+  });
 }
 
 /* ================= Прочее ================= */
@@ -635,12 +937,13 @@ function addDemoData() {
 Store.load();
 closePastDays();
 setupForm();
+TimePicker.setup();
 setupStartDialog();
 render();
-renderNotifyButton();
+Settings.setup();
+setupViews();
 checkReminders();
 
-document.getElementById("notify-btn").addEventListener("click", ensureNotificationPermission);
 document.getElementById("banner-close").addEventListener("click", () => { document.getElementById("banner").hidden = true; });
 
 let lastDay = dateKey();

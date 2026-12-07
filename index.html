@@ -3,12 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f6f5f2">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
   <link rel="stylesheet" href="style.css">
+  <script>
+    // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
+    try {
+      var s = JSON.parse(localStorage.getItem("planner.settings") || "{}");
+      var mode = s.mode || "auto";
+      var dark = mode === "dark" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+      var h = document.documentElement;
+      h.dataset.theme = dark ? "dark" : "light";
+      h.dataset.shade = dark ? (s.darkShade || "dark") : (s.lightShade || "light");
+      if (s.accent) h.style.setProperty("--accent", s.accent);
+    } catch (e) {}
+  </script>
 </head>
 <body>
   <div class="app">
@@ -23,9 +34,13 @@
       <button class="tab" data-view="goals" disabled title="Этап 6">
         <span class="tab-icon" aria-hidden="true">◎</span><span>Цели</span>
       </button>
+      <button class="tab" data-view="settings">
+        <span class="tab-icon" aria-hidden="true">⚙</span><span>Настройки</span>
+      </button>
     </nav>
 
     <main class="content">
+     <section class="view" id="view-tasks">
       <header class="page-head">
         <div>
           <p class="page-date" id="today-date"></p>
@@ -33,8 +48,6 @@
         </div>
         <p class="progress" id="progress" aria-live="polite"></p>
       </header>
-
-      <button class="notify-btn" id="notify-btn" type="button" hidden>🔔 Включить уведомления</button>
 
       <div class="banner" id="banner" role="alert" hidden>
         <div>
@@ -52,6 +65,46 @@
         <summary>Другие дни <span class="count" id="other-count"></span></summary>
         <ul class="task-list" id="other-list"></ul>
       </details>
+     </section>
+
+     <section class="view" id="view-settings" hidden>
+      <header class="page-head"><div><h1>Настройки</h1></div></header>
+
+      <h3 class="group-title">Оформление</h3>
+      <div class="card settings">
+        <div class="setting">
+          <span class="setting-label">Режим</span>
+          <div class="segmented" id="mode-control" role="radiogroup" aria-label="Режим">
+            <button type="button" role="radio" data-mode="auto">Авто</button>
+            <button type="button" role="radio" data-mode="light">Светлый</button>
+            <button type="button" role="radio" data-mode="dark">Тёмный</button>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="setting-label">Светлый фон</span>
+          <div class="swatches" id="light-shades" role="radiogroup" aria-label="Светлый фон"></div>
+        </div>
+        <div class="setting">
+          <span class="setting-label">Тёмный фон</span>
+          <div class="swatches" id="dark-shades" role="radiogroup" aria-label="Тёмный фон"></div>
+        </div>
+        <div class="setting">
+          <span class="setting-label">Цвет акцентов</span>
+          <div class="accents" id="accents" role="radiogroup" aria-label="Цвет акцентов"></div>
+        </div>
+      </div>
+
+      <h3 class="group-title">Уведомления</h3>
+      <div class="card settings">
+        <label class="setting switch-row">
+          <span>
+            <span class="setting-label">Напоминания о задачах</span>
+            <span class="setting-hint" id="notify-hint"></span>
+          </span>
+          <input type="checkbox" class="switch" id="notify-switch">
+        </label>
+      </div>
+     </section>
     </main>
   </div>
 
@@ -75,21 +128,26 @@
         </div>
       </fieldset>
 
+      <div class="field">
+        <span id="time-label">Начало</span>
+        <input type="hidden" name="startTime">
+        <div class="wheel-picker" id="time-picker" aria-labelledby="time-label">
+          <div class="wheel" data-unit="h" tabindex="0" role="listbox" aria-label="Часы"></div>
+          <span class="wheel-sep" aria-hidden="true">:</span>
+          <div class="wheel" data-unit="m" tabindex="0" role="listbox" aria-label="Минуты"></div>
+        </div>
+      </div>
+
       <div class="row">
-        <label class="field">
-          <span>Начало</span>
-          <input name="startTime" type="time" step="300">
-        </label>
         <label class="field">
           <span>Длительность</span>
           <select name="duration"></select>
         </label>
+        <label class="field">
+          <span>Напоминание</span>
+          <select name="remindBefore"></select>
+        </label>
       </div>
-
-      <label class="field">
-        <span>Напоминание</span>
-        <select name="remindBefore"></select>
-      </label>
 
       <label class="field" id="goal-field" hidden>
         <span>Цель</span>
