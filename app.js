@@ -351,15 +351,8 @@ const SWIPE_OPEN = 120;         // ширина приоткрытой кноп�
 let openRow = null;              // приоткрытая карточка (одна на экран)
 
 function setX(li, card, x, animate) {
-  card.style.transition = animate ? "transform .32s cubic-bezier(.3, 1.1, .4, 1)" : "none";
+  card.style.transition = animate ? "transform .3s cubic-bezier(.25, .8, .25, 1)" : "none";
   card.style.transform = x ? `translateX(${x}px)` : "";
-  const action = li.querySelector(".swipe-action");
-  if (action) {
-    // Кнопка «прилипает» к краю карточки, пока тянешь.
-    const span = action.querySelector("button");
-    span.style.transition = card.style.transition;
-    span.style.transform = Math.abs(x) > SWIPE_OPEN ? `translateX(${x > 0 ? x - SWIPE_OPEN : x + SWIPE_OPEN}px)` : "";
-  }
   li.dataset.swipe = x > 0 ? "right" : x < 0 ? "left" : "";
 }
 
@@ -436,14 +429,34 @@ function attachSwipe(li, card, status) {
   card.addEventListener("pointercancel", end);
 
   // Трекпад Mac: горизонтальный свайп двумя пальцами (как в «Почте»).
-  // Приходят события wheel с deltaX; жест считаем законченным, когда они стихают.
-  let raw = null, wheelTimer = 0, locked = false;
-  const show = v => (v * dir < 0 ? v / 4 : v);
-  const release = () => {
-    const width = card.offsetWidth, travel = show(raw) * dir;
+  // Приходят события wheel с deltaX. После того как пальцы отпущены, macOS ещё
+  // шлёт «инерционные» события с затухающим deltaX — их распознаём и гасим,
+  // иначе карточка уезжает дальше и потом прыгает назад.
+  let raw = null, quietTimer = 0, phase = "idle", peak = 0, decays = 0, frame = 0;
+  const gain = v => {
+    // Резиновое сопротивление: до кнопки — 1:1, дальше всё туже.
+    const a = Math.abs(v), sgn = Math.sign(v);
+    if (v * dir < 0) return sgn * Math.min(a / 4, 30);
+    return a <= SWIPE_OPEN ? v : sgn * (SWIPE_OPEN + (a - SWIPE_OPEN) * 0.55);
+  };
+  const paint = () => {
+    frame = 0;
+    if (raw === null) return;
+    const x = gain(raw);
+    li.classList.toggle("is-armed", x * dir > card.offsetWidth * 0.55);
+    setX(li, card, x, false);
+  };
+  const settle = () => {
+    // Пальцы отпущены: решаем, что делать, и плавно доводим карточку.
+    if (phase !== "drag") return;
+    phase = "coast";                                     // дальше — только гасим инерцию
+    const x = gain(raw), travel = x * dir, width = card.offsetWidth;
     raw = null;
-    if (locked) { locked = false; return; }
-    if (travel > SWIPE_OPEN * 0.6) {
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+    if (travel > width * 0.55) {
+      setX(li, card, dir * width, true);
+      setTimeout(() => runSwipeAction(li, li.querySelector(".swipe-action").classList[1]), 220);
+    } else if (travel > SWIPE_OPEN * 0.65) {
       setX(li, card, dir * SWIPE_OPEN, true);
       li.classList.add("is-open");
       li.classList.remove("is-armed");
@@ -452,27 +465,29 @@ function attachSwipe(li, card, status) {
       closeSwipe(li);
     }
   };
-  card.addEventListener("wheel", e => {
-    if (raw === null && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;   // это прокрутка списка
+  // Слушаем всю строку, а не карточку: карточка уезжает из-под курсора.
+  li.addEventListener("wheel", e => {
+    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    if (phase === "idle" && !horizontal) return;          // это прокрутка списка
     e.preventDefault();
-    clearTimeout(wheelTimer);
-    wheelTimer = setTimeout(release, locked ? 350 : 140);
-    if (locked) return;                                  // гасим инерцию после срабатывания
-    if (raw === null) {
+    clearTimeout(quietTimer);
+    // Тишина 120 мс = жест закончен; ещё через 250 мс тишины — можно новый жест.
+    quietTimer = setTimeout(() => {
+      if (phase === "drag") settle();
+      quietTimer = setTimeout(() => { phase = "idle"; }, 250);
+    }, 120);
+    if (phase === "coast") return;
+    const d = Math.abs(e.deltaX);
+    if (phase === "idle") {
       if (openRow && openRow !== li) closeSwipe(openRow);
+      phase = "drag"; peak = d; decays = 0;
       raw = li.classList.contains("is-open") ? dir * SWIPE_OPEN : 0;
     }
+    // Начало инерции: скорость падает несколько событий подряд после пика.
+    if (d > peak) { peak = d; decays = 0; }
+    else if (d < peak * 0.7 && d < 6) { if (++decays >= 3) { settle(); return; } }
     raw -= e.deltaX;
-    const x = show(raw), width = card.offsetWidth;
-    const armed = x * dir > width * 0.5;
-    li.classList.toggle("is-armed", armed);
-    setX(li, card, x, false);
-    if (armed) {
-      // Полный свайп: действие сразу, как на трекпаде в iOS/macOS.
-      locked = true;
-      setX(li, card, dir * width, true);
-      setTimeout(() => runSwipeAction(li, li.querySelector(".swipe-action").classList[1]), 200);
-    }
+    if (!frame) frame = requestAnimationFrame(paint);
   }, { passive: false });
 }
 
@@ -610,7 +625,8 @@ function openTaskForm(taskId) {
 
   dialog.showModal();
   TimePicker.set(F.startTime.value);
-  if (!t) F.title.focus();
+  // Клавиатуру не открываем: фокус на заголовке окна, поле — по нажатию.
+  document.getElementById("dialog-title").focus({ preventScroll: true });
 }
 
 function onSubmit(e) {

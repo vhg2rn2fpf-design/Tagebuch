@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612071757">
+  <link rel="stylesheet" href="style.css?v=202612071812">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -116,7 +116,7 @@
 
   <dialog class="sheet" id="task-dialog" aria-labelledby="dialog-title">
     <form id="task-form" method="dialog" novalidate>
-      <h2 id="dialog-title">Новая задача</h2>
+      <h2 id="dialog-title" tabindex="-1" autofocus>Новая задача</h2>
       <input type="hidden" name="taskId">
 
       <label class="field">
@@ -173,6 +173,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612071757"></script>
+  <script src="app.js?v=202612071812"></script>
 </body>
 </html>
