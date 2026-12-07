@@ -5,4 +5,4 @@ PWA на чистом HTML, CSS и JavaScript, без фреймворков.
 - ТЗ: [planner-spec.md](planner-spec.md)
 - План и прогресс: [plan.md](plan.md)
 
-Запуск: открыть `index.html` в браузере.
+Открыть: https://vhg2rn2fpf-design.github.io/Tagebuch/ (или локально `index.html`).
