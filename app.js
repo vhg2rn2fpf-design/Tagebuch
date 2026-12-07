@@ -604,7 +604,8 @@ function finishedMeta(o) {
   return `готово в ${String(f.getHours()).padStart(2, "0")}:${String(f.getMinutes()).padStart(2, "0")} · заняло ${formatDuration(mins)}`;
 }
 
-function openDoneView(taskId, date) {
+// editable: в истории вывод и комментарий можно поправить, на экране задач — только просмотр.
+function openDoneView(taskId, date, editable = false) {
   const t = Store.getTask(taskId), o = Store.findOccurrence(taskId, date);
   if (!t || !o) return;
   const dlg = document.getElementById("view-dialog");
@@ -613,13 +614,39 @@ function openDoneView(taskId, date) {
   document.getElementById("view-note").textContent = `${day} · ${finishedMeta(o) || "выполнено"}`;
   const body = document.getElementById("view-body");
   body.replaceChildren();
-  const block = (label, text) => {
+  const fields = {};
+  const block = (key, label, text) => {
     const b = el("div", "view-block");
-    b.append(el("span", "view-label", label), el("p", null, text));
+    b.append(el("span", "view-label", label));
+    if (editable) {
+      const ta = el("textarea", "view-edit");
+      ta.rows = key === "conclusion" ? 4 : 2;
+      ta.maxLength = key === "conclusion" ? 2000 : 1000;
+      ta.value = text;
+      fields[key] = ta;
+      b.append(ta);
+    } else b.append(el("p", null, text || "—"));
     body.append(b);
   };
-  block("Вывод", o.conclusion || "—");
-  if (o.comment) block("Комментарий на эту дату", o.comment);
+  block("conclusion", "Вывод", o.conclusion);
+  if (editable || o.comment) block("comment", "Комментарий на эту дату", o.comment);
+  const err = el("p", "form-error");
+  if (editable) body.append(err);
+  document.getElementById("view-save").hidden = !editable;
+  document.getElementById("view-close").textContent = editable ? "Отмена" : "Закрыть";
+  document.getElementById("view-close").classList.toggle("primary", !editable);
+  document.getElementById("view-save").onclick = e => {
+    e.preventDefault();
+    const c = fields.conclusion.value.trim();
+    if (!c) { err.textContent = "Вывод не может быть пустым."; fields.conclusion.focus(); return; }
+    o.conclusion = c;
+    o.comment = fields.comment.value.trim();
+    Store.save();
+    dlg.close();
+    render();
+    renderHistory();
+    toast("Сохранено.");
+  };
   dlg.showModal();
   document.getElementById("view-title").focus({ preventScroll: true });
 }
@@ -1365,8 +1392,8 @@ function historyItem(t, o, kind) {
     li.classList.add("is-tappable");
     li.tabIndex = 0;
     li.setAttribute("role", "button");
-    li.addEventListener("click", () => openDoneView(t.id, o.date));
-    li.addEventListener("keydown", e => { if (e.key === "Enter") openDoneView(t.id, o.date); });
+    li.addEventListener("click", () => openDoneView(t.id, o.date, true));
+    li.addEventListener("keydown", e => { if (e.key === "Enter") openDoneView(t.id, o.date, true); });
     return li;
   }
   // Будущее и сегодняшнее невыполненное — нажатием открывается задача с комментарием на эту дату.

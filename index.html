@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612071916">
+  <link rel="stylesheet" href="style.css?v=202612071918">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -255,13 +255,14 @@
       <div id="view-body"></div>
       <div class="actions">
         <span class="spacer"></span>
-        <button class="btn primary" value="close">Закрыть</button>
+        <button class="btn primary" id="view-close" value="close">Закрыть</button>
+        <button type="button" class="btn primary" id="view-save" hidden>Сохранить</button>
       </div>
     </form>
   </dialog>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612071916"></script>
+  <script src="app.js?v=202612071918"></script>
 </body>
 </html>
