@@ -634,6 +634,45 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 .h-day.is-past .h-item.is-skipped .h-title { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
 .h-day.is-past .h-list { background: color-mix(in srgb, var(--surface) 60%, var(--bg)); }
 
+
+/* Просмотр выполненной задачи */
+.view-block { margin: 0 0 14px; }
+.view-label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.view-block p {
+  margin: 0; padding: 12px 14px; border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
+  white-space: pre-line; overflow-wrap: anywhere; font-size: 15px;
+}
+
+
+/* Полоса с датами */
+.date-strip {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 4px;
+  overflow-x: auto; scrollbar-width: none;
+  margin: 0 -16px 12px; padding: calc(6px + env(safe-area-inset-top)) 16px 8px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.date-strip::-webkit-scrollbar { display: none; }
+.ds-day {
+  flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%;
+  border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.ds-day.is-past { color: var(--muted); }
+.ds-day.is-future { color: var(--accent); }
+.ds-day.is-today { background: var(--accent); color: var(--on-accent); }
+.ds-day.is-selected:not(.is-today) { background: var(--accent-soft); }
+.ds-day:active { transform: scale(.92); }
+.ds-sep { color: var(--line); padding: 0 2px; }
+.h-day { scroll-margin-top: 70px; }
+.h-day.is-flash .h-list { animation: day-flash 1s ease-out; }
+@keyframes day-flash { 0% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+
+/* Mac / ПК: карточки дней ровной сеткой, ряды переносятся */
+.content:has(#view-history:not([hidden])) { max-width: 1120px; }
+
 @media (min-width: 768px) {
   .app {
     display: grid;
@@ -662,7 +701,16 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
   }
   .tab-icon { font-size: 16px; width: 18px; text-align: center; }
   .tab.is-active { background: var(--accent-soft); }
-  .content { padding: 40px 32px; }
+  .content { padding: 40px 32px; width: 100%; }
+  .date-strip { margin: 0 -32px 16px; padding: 8px 32px; }
+  .h-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 16px; align-items: stretch;
+  }
+  .h-grid .h-day { margin: 0; display: flex; flex-direction: column; }
+  .h-grid .h-list { flex: 1; }
+  .h-grid > .h-group.in-grid { display: none; }
+  .h-day.is-today .h-list { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .page-head h1 { font-size: 34px; }
   .task-card:hover { box-shadow: 0 4px 14px rgb(0 0 0 / .06); }
   .sheet { margin: auto; border-radius: 20px; padding: 24px; }

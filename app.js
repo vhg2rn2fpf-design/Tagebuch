@@ -315,7 +315,7 @@ function taskRow(t, { date, isNext, withSwipe }) {
   card.setAttribute("aria-label",
     `${t.title}, ${t.startTime}. ` +
     (status === "planned" ? "Стрелка вправо — начать, Delete — удалить. " : status === "started" ? "Стрелка влево — завершить. " : "Выполнено. ") +
-    "Enter — изменить.");
+    (status === "done" ? "Enter — посмотреть вывод." : "Enter — изменить."));
 
   const statusNode = el("span", "status");
   if (status === "done") statusNode.innerHTML = CHECK_SVG;
@@ -362,10 +362,10 @@ function taskRow(t, { date, isNext, withSwipe }) {
   card.addEventListener("click", () => {
     if (li.dataset.justSwiped) return;            // клик после свайпа не открывает форму
     if (li.classList.contains("is-open")) { closeSwipe(li); return; }
-    openTaskForm(t.id);
+    status === "done" ? openDoneView(t.id, date) : openTaskForm(t.id);
   });
   card.addEventListener("keydown", e => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTaskForm(t.id); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); status === "done" ? openDoneView(t.id, date) : openTaskForm(t.id); }
     if (!withSwipe) return;
     const acts = SWIPE_ACTIONS[status] || {};
     if (e.key === "ArrowRight" && acts.lead) openSwipe(li, "right");
@@ -566,6 +566,34 @@ function render() {
   if (before) playFlip(list, before, flash.added);
   if (!document.getElementById("view-history").hidden) renderHistory();
   flash.added = flash.done = flash.started = null;
+}
+
+// Выполненная задача: только просмотр — вывод и комментарий, без редактирования.
+function finishedMeta(o) {
+  if (!o.startedAt || !o.finishedAt) return "";
+  const mins = Math.max(1, Math.round((new Date(o.finishedAt) - new Date(o.startedAt)) / 60000));
+  const f = new Date(o.finishedAt);
+  return `готово в ${String(f.getHours()).padStart(2, "0")}:${String(f.getMinutes()).padStart(2, "0")} · заняло ${formatDuration(mins)}`;
+}
+
+function openDoneView(taskId, date) {
+  const t = Store.getTask(taskId), o = Store.findOccurrence(taskId, date);
+  if (!t || !o) return;
+  const dlg = document.getElementById("view-dialog");
+  document.getElementById("view-title").textContent = t.title;
+  const [day] = dayTitle(date);
+  document.getElementById("view-note").textContent = `${day} · ${finishedMeta(o) || "выполнено"}`;
+  const body = document.getElementById("view-body");
+  body.replaceChildren();
+  const block = (label, text) => {
+    const b = el("div", "view-block");
+    b.append(el("span", "view-label", label), el("p", null, text));
+    body.append(b);
+  };
+  block("Вывод", o.conclusion || "—");
+  if (o.comment) block("Комментарий на эту дату", o.comment);
+  dlg.showModal();
+  document.getElementById("view-title").focus({ preventScroll: true });
 }
 
 /* ================= Форма задачи ================= */
@@ -1279,11 +1307,7 @@ function historyItem(t, o, kind) {
   const body = el("div", "h-body");
   body.append(el("p", "h-title", t.title));
   const meta = [];
-  if (status === "done" && o.startedAt && o.finishedAt) {
-    const mins = Math.max(1, Math.round((new Date(o.finishedAt) - new Date(o.startedAt)) / 60000));
-    const f = new Date(o.finishedAt);
-    meta.push(`готово в ${String(f.getHours()).padStart(2, "0")}:${String(f.getMinutes()).padStart(2, "0")}`, `заняло ${formatDuration(mins)}`);
-  } else if (status === "skipped") meta.push("пропущено");
+  if (status === "done") meta.push(finishedMeta(o) || "выполнено"); else if (status === "skipped") meta.push("пропущено");
   else if (status === "started") meta.push("идёт сейчас");
   else meta.push(formatDuration(t.duration));
   body.append(el("p", "h-meta", meta.join(" · ")));
@@ -1291,19 +1315,20 @@ function historyItem(t, o, kind) {
   if (o && o.comment) body.append(el("p", "h-note", `💬 ${o.comment}`));
   li.append(body, el("span", "h-time", t.startTime));
 
+  if (status === "done") {
+    li.classList.add("is-tappable");
+    li.tabIndex = 0;
+    li.setAttribute("role", "button");
+    li.addEventListener("click", () => openDoneView(t.id, o.date));
+    li.addEventListener("keydown", e => { if (e.key === "Enter") openDoneView(t.id, o.date); });
+    return li;
+  }
   // Будущее и сегодняшнее невыполненное — нажатием открывается задача с комментарием на эту дату.
   if (kind !== "past" && status !== "done") {
     li.classList.add("is-tappable");
     li.tabIndex = 0;
     li.setAttribute("role", "button");
-    const open = () => {
-      openTaskForm(t.id);
-      const key = o ? o.date : li.closest(".h-day").dataset.date;
-      if ([...F.commentDate.options].some(op => op.value === key)) {
-        F.commentDate.value = key;
-        F.commentDate.dispatchEvent(new Event("change"));
-      }
-    };
+    const open = () => openTaskWithComment(t.id, o ? o.date : li.closest(".h-day").dataset.date);
     li.addEventListener("click", open);
     li.addEventListener("keydown", e => { if (e.key === "Enter") open(); });
   }
@@ -1328,25 +1353,9 @@ function historyDay(key, kind, rows) {
   return sec;
 }
 
-function renderHistory() {
-  const root = document.getElementById("history");
+// Данные истории: дни по порядку (прошлое по возрастанию → сегодня → будущее).
+function historyDays() {
   const today = new Date(), todayKey = dateKey(today);
-  const parts = [];
-
-  // Сегодня
-  const todayRows = tasksOn(today).map(t => [t, Store.findOccurrence(t.id, todayKey)]);
-  if (todayRows.length) parts.push(historyDay(todayKey, "today", todayRows));
-
-  // Впереди
-  const future = [];
-  for (let i = 1; i <= HISTORY_FUTURE_DAYS; i++) {
-    const d = addDays(today, i), key = dateKey(d);
-    const rows = tasksOn(d).map(t => [t, Store.findOccurrence(t.id, key)]);
-    if (rows.length) future.push(historyDay(key, "future", rows));
-  }
-  if (future.length) parts.push(el("h3", "group-title h-group", "Впереди"), ...future);
-
-  // Прошедшие: выполнения по датам, новые сверху
   const byDate = new Map();
   for (const o of Store.data.occurrences) {
     if (o.date >= todayKey || (o.status !== "done" && o.status !== "skipped")) continue;
@@ -1355,31 +1364,91 @@ function renderHistory() {
     if (!byDate.has(o.date)) byDate.set(o.date, []);
     byDate.get(o.date).push([t, o]);
   }
-  const pastKeys = [...byDate.keys()].sort().reverse();
+  const pastAll = [...byDate.keys()].sort().map(key => ({
+    key, kind: "past",
+    rows: byDate.get(key).sort(([a], [b]) => toMinutes(a.startTime) - toMinutes(b.startTime)),
+  }));
+  const todayRows = tasksOn(today).map(t => [t, Store.findOccurrence(t.id, todayKey)]);
+  const future = [];
+  for (let i = 1; i <= HISTORY_FUTURE_DAYS; i++) {
+    const d = addDays(today, i), key = dateKey(d);
+    const rows = tasksOn(d).map(t => [t, Store.findOccurrence(t.id, key)]);
+    if (rows.length) future.push({ key, kind: "future", rows });
+  }
+  return { pastAll, today: todayRows.length ? { key: todayKey, kind: "today", rows: todayRows } : null, future };
+}
+
+function renderHistory() {
+  const root = document.getElementById("history");
+  const { pastAll, today, future } = historyDays();
+  const past = pastAll.slice(-historyLimit);           // последние N дней
+  const hiddenPast = pastAll.length - past.length;
+
   let doneAll = 0, totalAll = 0;
-  for (const rows of byDate.values()) {
-    totalAll += rows.length;
-    doneAll += rows.filter(([, o]) => o.status === "done").length;
+  for (const d of pastAll) {
+    totalAll += d.rows.length;
+    doneAll += d.rows.filter(([, o]) => o.status === "done").length;
   }
-  parts.push(el("h3", "group-title h-group", "Прошедшие"));
-  if (!pastKeys.length) {
-    parts.push(el("p", "empty", "Здесь появятся выполненные задачи прошлых дней."));
-  } else {
-    for (const key of pastKeys.slice(0, historyLimit)) {
-      const rows = byDate.get(key).sort(([a], [b]) => toMinutes(a.startTime) - toMinutes(b.startTime));
-      parts.push(historyDay(key, "past", rows));
-    }
-    if (pastKeys.length > historyLimit) {
-      const more = el("button", "link-btn h-more", `Показать ещё (${pastKeys.length - historyLimit} дн.)`);
-      more.type = "button";
-      more.addEventListener("click", () => { historyLimit += HISTORY_PAGE; renderHistory(); });
-      parts.push(more);
-    }
-  }
-  root.replaceChildren(...parts);
   document.getElementById("history-stats").textContent =
     totalAll ? `выполнено ${Math.round(doneAll / totalAll * 100)}%` : "";
+
+  const more = () => {
+    const b = el("button", "link-btn h-more", `Показать ещё (${hiddenPast} дн.)`);
+    b.type = "button";
+    b.addEventListener("click", () => { historyLimit += HISTORY_PAGE; renderHistory(); });
+    return b;
+  };
+
+  // Телефон — лента; Mac / ПК — те же карточки дней сеткой (CSS .h-grid).
+  const upcoming = el("div", "h-grid");
+  if (today) upcoming.append(historyDay(today.key, "today", today.rows));
+  if (future.length) upcoming.append(el("h3", "group-title h-group in-grid", "Впереди"), ...future.map(d => historyDay(d.key, d.kind, d.rows)));
+  const pastGrid = el("div", "h-grid");
+  for (const d of [...past].reverse()) pastGrid.append(historyDay(d.key, d.kind, d.rows));
+  const parts = [upcoming, el("h3", "group-title h-group", "Прошедшие")];
+  parts.push(pastAll.length ? pastGrid : el("p", "empty", "Здесь появятся выполненные задачи прошлых дней."));
+  if (hiddenPast) parts.push(more());
+  root.replaceChildren(...parts);
+  renderDateStrip([...past, ...(today ? [today] : []), ...future]);
 }
+
+// Полоса с датами: просто числа; нажатие — прокрутка к дню.
+function renderDateStrip(days) {
+  const strip = document.getElementById("date-strip");
+  const todayKey = dateKey();
+  strip.replaceChildren();
+  let prevMonth = null;
+  for (const d of days) {
+    const date = parseDateKey(d.key);
+    if (prevMonth !== null && date.getMonth() !== prevMonth) strip.append(el("span", "ds-sep", "|"));
+    prevMonth = date.getMonth();
+    const b = el("button", `ds-day is-${d.kind}`, String(date.getDate()));
+    b.type = "button";
+    b.dataset.date = d.key;
+    b.title = date.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+    b.addEventListener("click", () => {
+      const target = document.querySelector(`#history [data-date="${d.key}"]`);
+      if (!target) return;
+      strip.querySelectorAll(".ds-day").forEach(x => x.classList.toggle("is-selected", x === b));
+      target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+      target.classList.remove("is-flash"); void target.offsetWidth; target.classList.add("is-flash");
+    });
+    strip.append(b);
+  }
+  strip.hidden = days.length === 0;
+  // Сегодня — в центре полосы.
+  const t = strip.querySelector(`[data-date="${todayKey}"]`) || strip.lastElementChild;
+  if (t) strip.scrollLeft = t.offsetLeft - strip.clientWidth / 2 + t.offsetWidth / 2;
+}
+
+function openTaskWithComment(taskId, key) {
+  openTaskForm(taskId);
+  if ([...F.commentDate.options].some(op => op.value === key)) {
+    F.commentDate.value = key;
+    F.commentDate.dispatchEvent(new Event("change"));
+  }
+}
+
 
 /* ================= Факт дня =================
  * При каждом открытии приложения — новый короткий факт (не тот, что был в прошлый раз).

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612071846">
+  <link rel="stylesheet" href="style.css?v=202612071903">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -80,6 +80,7 @@
         <div><h1>История</h1></div>
         <p class="progress" id="history-stats"></p>
       </header>
+      <div class="date-strip" id="date-strip" role="tablist" aria-label="Даты"></div>
       <div id="history"></div>
      </section>
 
@@ -232,8 +233,20 @@
     </form>
   </dialog>
 
+  <dialog class="sheet" id="view-dialog" aria-labelledby="view-title">
+    <form method="dialog">
+      <h2 id="view-title" tabindex="-1">Задача</h2>
+      <p class="dialog-note" id="view-note"></p>
+      <div id="view-body"></div>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button class="btn primary" value="close">Закрыть</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612071846"></script>
+  <script src="app.js?v=202612071903"></script>
 </body>
 </html>
