@@ -332,6 +332,16 @@ function taskRow(t, { date, isNext, withSwipe }) {
   const goal = t.goalId && Store.getGoal(t.goalId);
   if (goal) meta.append(el("span", "task-goal", goal.title));
   body.append(meta);
+  if (withSwipe) {
+    const o = Store.findOccurrence(t.id, date);
+    const note = status === "done" && o && o.conclusion ? ["Вывод: ", o.conclusion]
+      : o && o.comment ? ["💬 ", o.comment] : null;
+    if (note) {
+      const p = el("p", "task-note");
+      p.append(el("span", "lbl", note[0]), document.createTextNode(note[1]));
+      body.append(p);
+    }
+  }
   card.append(body);
 
   const side = el("div", "task-side");
@@ -628,6 +638,32 @@ function openTaskForm(taskId) {
   fillSelect(F.goalId, ["", ...goals.map(g => g.id)], id => (id ? Store.getGoal(id).title : "без цели"));
   F.goalId.value = t && t.goalId ? t.goalId : "";
 
+  // Комментарий на любую из ближайших дат задачи (только для уже созданной задачи).
+  form._commentDrafts = null;
+  const cf = document.getElementById("comment-field");
+  cf.hidden = !t;
+  if (t) {
+    const dates = [];
+    const today = new Date();
+    const todayOcc = Store.findOccurrence(t.id, dateKey(today));
+    if (t.repeatDays.includes(today.getDay()) && !(todayOcc && todayOcc.status === "done")) dates.push(today);
+    let d = today;
+    while (dates.length < 6 && (d = nextTaskDate(t, d))) dates.push(d);
+    fillSelect(F.commentDate, dates.map(dateKey), key => formatDateHuman(parseDateKey(key)));
+    // Черновики по датам: можно переключать дату, не теряя написанное.
+    const drafts = {};
+    let current = F.commentDate.value;
+    const load = () => {
+      const o = Store.findOccurrence(t.id, F.commentDate.value);
+      F.comment.value = F.commentDate.value in drafts ? drafts[F.commentDate.value] : (o ? o.comment : "");
+      current = F.commentDate.value;
+    };
+    F.commentDate.onchange = () => { drafts[current] = F.comment.value; load(); };
+    F.comment.oninput = () => { drafts[current] = F.comment.value; };
+    form._commentDrafts = drafts;
+    load();
+  }
+
   dialog.showModal();
   TimePicker.set(F.startTime.value);
   // Клавиатуру не открываем: фокус на заголовке окна, поле — по нажатию.
@@ -655,6 +691,15 @@ function onSubmit(e) {
     goalId: F.goalId.value || null,
   };
   Store.upsertTask(task);
+  if (existing && form._commentDrafts) {
+    for (const [key, raw] of Object.entries(form._commentDrafts)) {
+      const text = raw.trim();
+      const o = Store.findOccurrence(task.id, key);
+      if (o) o.comment = text;
+      else if (text) Store.ensureOccurrence(task.id, key).comment = text;
+    }
+    Store.save();
+  }
   if (!existing) flash.added = task.id;
   dialog.close();
   render();
@@ -830,16 +875,108 @@ function undoTask(taskId) {
   toast("Задача снова в плане.");
 }
 
+// «Завершить»: сначала обязательный вывод, потом (если пусто) комментарий на следующую дату.
 function finishTask(taskId) {
   const o = Store.findOccurrence(taskId, dateKey());
   if (!o || o.status !== "started") return;
+  if (openRow) closeSwipe(openRow);
+  FinishDialog.open(taskId);
+}
+
+function completeTask(taskId, conclusion) {
+  const o = Store.findOccurrence(taskId, dateKey());
+  if (!o) return;
   o.status = "done";
   o.finishedAt = new Date().toISOString();
+  o.conclusion = conclusion;
   Store.save();
   flash.done = taskId;
   render();
-  // Этап 4: здесь появится запрос «вывода» и комментария на следующую дату.
 }
+
+// Ближайшая дата после `after` (не включая), когда задача повторяется.
+function nextTaskDate(task, after = new Date()) {
+  for (let i = 1; i <= 7; i++) {
+    const d = addDays(after, i);
+    if (task.repeatDays.includes(d.getDay())) return d;
+  }
+  return null;
+}
+
+function formatDateHuman(d) {
+  const today = dateKey(), key = dateKey(d);
+  if (key === today) return "сегодня";
+  if (key === dateKey(addDays(new Date(), 1))) return "завтра";
+  return d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "long" });
+}
+
+const FinishDialog = {
+  setup() {
+    this.dlg = document.getElementById("finish-dialog");
+    this.form = document.getElementById("finish-form");
+    this.f = this.form.elements;
+    document.getElementById("finish-cancel").addEventListener("click", () => this.dlg.close());
+    document.getElementById("finish-next").addEventListener("click", () => this.submitConclusion());
+    document.getElementById("next-skip").addEventListener("click", () => this.done());
+    document.getElementById("next-save").addEventListener("click", () => {
+      const text = this.f.nextComment.value.trim();
+      if (text && this.nextDate) {
+        Store.ensureOccurrence(this.taskId, dateKey(this.nextDate)).comment = text;
+        Store.save();
+      }
+      this.done();
+    });
+    this.form.addEventListener("submit", e => e.preventDefault());
+    // Cmd/Ctrl+Enter — дальше.
+    this.form.addEventListener("keydown", e => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        (this.step === 1 ? document.getElementById("finish-next") : document.getElementById("next-save")).click();
+      }
+    });
+  },
+
+  open(taskId) {
+    const t = Store.getTask(taskId);
+    this.taskId = taskId;
+    this.form.reset();
+    document.getElementById("finish-error").textContent = "";
+    document.getElementById("finish-title").textContent = `Как прошло «${t.title}»?`;
+    const o = Store.findOccurrence(taskId, dateKey());
+    const mins = Math.round((Date.now() - new Date(o.startedAt).getTime()) / 60000);
+    document.getElementById("finish-note").textContent = `Заняло ${formatDuration(Math.max(1, mins))} из ${formatDuration(o.timerDuration)}.`;
+    this.show(1);
+    this.dlg.showModal();
+    document.getElementById("finish-title").focus({ preventScroll: true });
+  },
+
+  show(step) {
+    this.step = step;
+    this.form.querySelectorAll(".step").forEach(s => { s.hidden = Number(s.dataset.step) !== step; });
+  },
+
+  submitConclusion() {
+    const text = this.f.conclusion.value.trim();
+    if (!text) {
+      document.getElementById("finish-error").textContent = "Напишите вывод — хотя бы пару слов.";
+      this.f.conclusion.focus();
+      return;
+    }
+    this.conclusion = text;
+    const t = Store.getTask(this.taskId);
+    this.nextDate = nextTaskDate(t);
+    const next = this.nextDate && Store.findOccurrence(t.id, dateKey(this.nextDate));
+    // Комментарий на следующую дату уже есть — второй шаг не показываем.
+    if (!this.nextDate || (next && next.comment)) { this.done(); return; }
+    document.getElementById("next-note").textContent = `Следующий раз — ${formatDateHuman(this.nextDate)}, в ${t.startTime}.`;
+    this.show(2);
+  },
+
+  done() {
+    this.dlg.close();
+    completeTask(this.taskId, this.conclusion);
+  },
+};
 
 // Обновляет текст одного таймера: обратный отсчёт, после нуля — «+mm:ss».
 function updateTimerNode(node) {
@@ -1154,6 +1291,7 @@ Store.load();
 closePastDays();
 setupForm();
 TimePicker.setup();
+FinishDialog.setup();
 render();
 checkReminders();
 

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612071831">
+  <link rel="stylesheet" href="style.css?v=202612071835">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -172,6 +172,12 @@
         <select name="goalId"></select>
       </label>
 
+      <div class="field" id="comment-field" hidden>
+        <span>Комментарий на дату</span>
+        <select name="commentDate"></select>
+        <textarea name="comment" rows="2" maxlength="1000" placeholder="Что учесть в этот день"></textarea>
+      </div>
+
       <p class="form-error" id="form-error" role="alert"></p>
 
       <div class="actions">
@@ -183,8 +189,42 @@
     </form>
   </dialog>
 
+  <dialog class="sheet" id="finish-dialog" aria-labelledby="finish-title">
+    <form id="finish-form" method="dialog" novalidate>
+      <div class="steps">
+        <section class="step" data-step="1">
+          <h2 id="finish-title" tabindex="-1">Как прошло?</h2>
+          <p class="dialog-note" id="finish-note"></p>
+          <label class="field">
+            <span>Вывод по задаче <em class="req">обязательно</em></span>
+            <textarea name="conclusion" rows="4" maxlength="2000" placeholder="Что получилось, что нет, что понял"></textarea>
+          </label>
+          <p class="form-error" id="finish-error" role="alert"></p>
+          <div class="actions">
+            <span class="spacer"></span>
+            <button type="button" class="btn" id="finish-cancel">Отмена</button>
+            <button type="button" class="btn primary" id="finish-next">Завершить</button>
+          </div>
+        </section>
+        <section class="step" data-step="2" hidden>
+          <h2 tabindex="-1">Что учесть в следующий раз?</h2>
+          <p class="dialog-note" id="next-note"></p>
+          <label class="field">
+            <span>Комментарий</span>
+            <textarea name="nextComment" rows="3" maxlength="1000" placeholder="Например: начать с повторения"></textarea>
+          </label>
+          <div class="actions">
+            <span class="spacer"></span>
+            <button type="button" class="btn" id="next-skip">Пропустить</button>
+            <button type="button" class="btn primary" id="next-save">Сохранить</button>
+          </div>
+        </section>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612071831"></script>
+  <script src="app.js?v=202612071835"></script>
 </body>
 </html>
