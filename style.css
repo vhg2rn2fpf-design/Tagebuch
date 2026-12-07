@@ -254,27 +254,29 @@ button { font: inherit; color: inherit; }
 .task[data-swipe="left"], .task[data-swipe="right"] { overflow: hidden; }
 .swipe-action {
   position: absolute; inset: 0;
-  display: flex; align-items: center;
+  display: flex; align-items: stretch;
   border-radius: var(--radius);
-  padding: 0 22px;
-  color: #fff; font-weight: 600; font-size: 14px;
+  color: #fff; font-weight: 600; font-size: 13px;
   opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s;
 }
-.swipe-action .ico { font-size: 18px; line-height: 1; }
-.swipe-action span { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; transition: transform .2s ease-out; }
-.swipe-action.start  { justify-content: flex-start; background: var(--accent); color: var(--on-accent); }
-.swipe-action.finish { justify-content: flex-end;   background: var(--done); }
-.swipe-action.undo   { justify-content: flex-start; background: #8e8e93; }
-.task[data-swipe="right"] .swipe-action.start,
-.task[data-swipe="right"] .swipe-action.undo,
-.task[data-swipe="left"]  .swipe-action.finish { opacity: 1; }
-/* Дотянули до полного свайпа — иконка «подпрыгивает» */
-.task.is-armed .swipe-action span { transform: scale(1.08); }
-/* Действие как кнопка, когда карточка остановилась в приоткрытом положении */
+.swipe-action.lead  { justify-content: flex-start; }
+.swipe-action.trail { justify-content: flex-end; }
+.swipe-action.start  { background: var(--accent); color: var(--on-accent); }
+.swipe-action.finish { background: var(--done); }
+.swipe-action.undo   { background: #8e8e93; }
+.swipe-action.delete { background: var(--danger); }
+.task[data-swipe="right"] .swipe-action.lead,
+.task[data-swipe="left"]  .swipe-action.trail { opacity: 1; pointer-events: auto; }
 .swipe-action button {
-  all: unset; cursor: pointer;
-  display: inline-flex; flex-direction: column; align-items: center; gap: 3px;
+  all: unset; box-sizing: border-box; cursor: pointer;
+  width: 104px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  -webkit-tap-highlight-color: transparent;
 }
+.swipe-action button:active { opacity: .75; }
+.swipe-action .ico { font-size: 18px; line-height: 1; }
 
 /* Подсказка про свайпы */
 .hint {
@@ -397,9 +399,10 @@ button { font: inherit; color: inherit; }
 .btn.danger { color: var(--danger); border-color: transparent; background: none; padding: 0 4px; }
 
 .toast {
+  display: flex; align-items: center; gap: 14px;
   position: fixed; left: 50%; transform: translateX(-50%);
   bottom: calc(84px + env(safe-area-inset-bottom));
-  z-index: 20; max-width: calc(100% - 32px);
+  z-index: 20; width: max-content; max-width: calc(100% - 32px);
   padding: 10px 16px; border-radius: 12px;
   background: var(--text); color: var(--bg); font-size: 14px;
   box-shadow: 0 6px 20px rgb(0 0 0 / .2);
@@ -678,3 +681,9 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 
 [hidden] { display: none !important; }
 
+
+.toast-action {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--accent); font-weight: 700; font-size: 14px; white-space: nowrap;
+}
+html[data-theme="light"] .toast-action { color: color-mix(in srgb, var(--accent) 55%, #fff); }

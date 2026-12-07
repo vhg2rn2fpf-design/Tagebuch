@@ -277,13 +277,14 @@ function taskRow(t, { date, isNext, withSwipe }) {
       b.type = "button";
       b.tabIndex = -1;
       b.append(el("span", "ico", ico), el("span", null, label));
-      b.addEventListener("click", e => { e.stopPropagation(); runSwipeAction(li, cls); });
+      b.addEventListener("click", e => { e.stopPropagation(); runSwipeAction(li, cls.split(" ")[1]); });
       a.append(b);
       return a;
     };
-    if (status === "planned") li.append(action("start", "▶", "Начать"));
-    if (status === "started") li.append(action("finish", "✓", "Завершить"));
-    if (status === "done") li.append(action("undo", "↺", "Вернуть"));
+    // lead — слева (открывается свайпом вправо), trail — справа (свайпом влево).
+    const acts = SWIPE_ACTIONS[status] || {};
+    if (acts.lead) li.append(action(`lead ${acts.lead}`, ...ACTION_LOOK[acts.lead]));
+    if (acts.trail) li.append(action(`trail ${acts.trail}`, ...ACTION_LOOK[acts.trail]));
   }
 
   const card = el("div", "task-card");
@@ -291,7 +292,7 @@ function taskRow(t, { date, isNext, withSwipe }) {
   card.setAttribute("role", "button");
   card.setAttribute("aria-label",
     `${t.title}, ${t.startTime}. ` +
-    (status === "planned" ? "Стрелка вправо — начать. " : status === "started" ? "Стрелка влево — завершить. " : "Выполнено. ") +
+    (status === "planned" ? "Стрелка вправо — начать, Delete — удалить. " : status === "started" ? "Стрелка влево — завершить. " : "Выполнено. ") +
     "Enter — изменить.");
 
   const statusNode = el("span", "status");
@@ -334,49 +335,89 @@ function taskRow(t, { date, isNext, withSwipe }) {
   card.addEventListener("keydown", e => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTaskForm(t.id); }
     if (!withSwipe) return;
-    if (e.key === "ArrowRight" && status !== "started") runSwipeAction(li, status === "done" ? "undo" : "start");
-    if (e.key === "ArrowLeft" && status === "started") runSwipeAction(li, "finish");
+    const acts = SWIPE_ACTIONS[status] || {};
+    if (e.key === "ArrowRight" && acts.lead) openSwipe(li, "right");
+    if (e.key === "ArrowLeft" && acts.trail) openSwipe(li, "left");
+    if (e.key === "Escape") closeSwipe(li);
+    if ((e.key === "Delete" || e.key === "Backspace") && status === "planned") deleteTaskWithUndo(t.id);
   });
   if (withSwipe) attachSwipe(li, card, status);
   return li;
 }
 
 /* ================= Свайпы, как в iPhone =================
- * Тянешь карточку — под ней открывается цветная подложка с действием.
- * Короткий свайп: карточка останавливается приоткрытой, действие можно нажать.
- * Длинный свайп (больше половины ширины): действие выполняется сразу.
- * planned: вправо → «Начать»; started: влево → «Завершить»; done: вправо → «Вернуть».
+ * Свайп только открывает кнопки под карточкой; действие — по нажатию на кнопку.
+ *   planned: вправо → «Начать», влево → «Удалить»
+ *   started: влево → «Завершить»
+ *   done:    вправо → «Вернуть»
  */
-const SWIPE_OPEN = 120;         // ширина приоткрытой кнопки
-let openRow = null;              // приоткрытая карточка (одна на экран)
+const SWIPE_ACTIONS = {
+  planned: { lead: "start", trail: "delete" },
+  started: { trail: "finish" },
+  done:    { lead: "undo" },
+};
+const ACTION_LOOK = {
+  start:  ["▶", "Начать"],
+  finish: ["✓", "Завершить"],
+  undo:   ["↺", "Вернуть"],
+  delete: ["🗑", "Удалить"],
+};
+const SWIPE_OPEN = 104;          // ширина открытой кнопки
+const EASE = "transform .34s cubic-bezier(.22, .9, .3, 1)";
+let openRow = null;              // открытая карточка (одна на экран)
 
 function setX(li, card, x, animate) {
-  card.style.transition = animate ? "transform .3s cubic-bezier(.25, .8, .25, 1)" : "none";
+  card.style.transition = animate ? EASE : "none";
   card.style.transform = x ? `translateX(${x}px)` : "";
   li.dataset.swipe = x > 0 ? "right" : x < 0 ? "left" : "";
+}
+
+function openSwipe(li, side) {
+  if (openRow && openRow !== li) closeSwipe(openRow);
+  const card = li.querySelector(".task-card");
+  setX(li, card, side === "right" ? SWIPE_OPEN : -SWIPE_OPEN, true);
+  li.classList.add("is-open");
+  li.dataset.open = side;
+  openRow = li;
 }
 
 function closeSwipe(li) {
   if (!li) return;
   const card = li.querySelector(".task-card");
-  setX(li, card, 0, true);
-  li.classList.remove("is-open", "is-armed");
+  card.style.transition = EASE;
+  card.style.transform = "";
+  li.classList.remove("is-open");
+  delete li.dataset.open;
   if (openRow === li) openRow = null;
-  setTimeout(() => { if (!li.classList.contains("is-open")) li.dataset.swipe = ""; }, 320);
+  // Подложку прячем, когда карточка доехала.
+  setTimeout(() => { if (!li.classList.contains("is-open")) li.dataset.swipe = ""; }, 340);
 }
 
 function attachSwipe(li, card, status) {
-  const dir = status === "started" ? -1 : 1;          // в какую сторону разрешён свайп
-  let startX = 0, startY = 0, base = 0, x = 0, dragging = false, decided = false, id = null, lastX = 0, lastT = 0, vx = 0;
+  const acts = SWIPE_ACTIONS[status] || {};
+  // Насколько можно сдвинуть карточку: только в стороны, где есть кнопки.
+  const limit = v => {
+    const max = v > 0 ? (acts.lead ? SWIPE_OPEN : 0) : (acts.trail ? SWIPE_OPEN : 0);
+    const a = Math.abs(v), sgn = Math.sign(v);
+    if (a <= max) return v;
+    return sgn * (max + Math.min((a - max) * 0.2, 24));   // за кнопку — только чуть-чуть, «резинка»
+  };
+  const startOffset = () => li.dataset.open === "right" ? SWIPE_OPEN : li.dataset.open === "left" ? -SWIPE_OPEN : 0;
+  const decide = x => {
+    // Отпустили: открываем кнопку, если сдвинули больше чем на треть её ширины.
+    if (x > SWIPE_OPEN * 0.35 && acts.lead) openSwipe(li, "right");
+    else if (x < -SWIPE_OPEN * 0.35 && acts.trail) openSwipe(li, "left");
+    else closeSwipe(li);
+  };
 
+  /* --- палец и мышь: карточка идёт за пальцем, но не дальше кнопки --- */
+  let startX = 0, startY = 0, base = 0, x = 0, dragging = false, decided = false, id = null;
   card.addEventListener("pointerdown", e => {
     if (e.button !== 0) return;
     if (openRow && openRow !== li) closeSwipe(openRow);
     id = e.pointerId; startX = e.clientX; startY = e.clientY;
-    base = li.classList.contains("is-open") ? dir * SWIPE_OPEN : 0;
-    x = base; dragging = false; decided = false; lastX = e.clientX; lastT = e.timeStamp; vx = 0;
+    base = startOffset(); x = base; dragging = false; decided = false;
   });
-
   card.addEventListener("pointermove", e => {
     if (e.pointerId !== id) return;
     const dx = e.clientX - startX, dy = e.clientY - startY;
@@ -387,111 +428,52 @@ function attachSwipe(li, card, status) {
       if (!dragging) { id = null; return; }
       card.setPointerCapture(id);
     }
-    if (!dragging) return;
-    vx = (e.clientX - lastX) / Math.max(1, e.timeStamp - lastT);
-    lastX = e.clientX; lastT = e.timeStamp;
-    let nx = base + dx;
-    // В «неправильную» сторону — тугое сопротивление.
-    if (nx * dir < 0) nx = nx / 4;
-    x = nx;
-    const width = card.offsetWidth;
-    const armed = x * dir > width * 0.5;
-    if (armed !== li.classList.contains("is-armed")) {
-      li.classList.toggle("is-armed", armed);
-      if (armed && navigator.vibrate) navigator.vibrate(8);
-    }
+    x = limit(base + dx);
     setX(li, card, x, false);
   });
-
   const end = e => {
     if (e.pointerId !== id) return;
     id = null;
     if (!dragging) return;
     li.dataset.justSwiped = "1";
     setTimeout(() => { delete li.dataset.justSwiped; }, 50);
-    const width = card.offsetWidth;
-    const travel = x * dir;
-    const flick = vx * dir > 0.8;                       // быстрый смах
-    if (travel > width * 0.5 || (flick && travel > SWIPE_OPEN)) {
-      // Полный свайп: карточка уезжает, действие выполняется.
-      setX(li, card, dir * width, true);
-      setTimeout(() => runSwipeAction(li, li.querySelector(".swipe-action").classList[1]), 200);
-    } else if (travel > SWIPE_OPEN * 0.6 || (flick && travel > 20)) {
-      setX(li, card, dir * SWIPE_OPEN, true);           // остаётся приоткрытой
-      li.classList.add("is-open");
-      li.classList.remove("is-armed");
-      openRow = li;
-    } else {
-      closeSwipe(li);
-    }
+    // Если тянули из открытого положения назад — закрываем.
+    if (base && Math.sign(x) === Math.sign(base) && Math.abs(x) < Math.abs(base) * 0.65) closeSwipe(li);
+    else decide(x);
   };
   card.addEventListener("pointerup", end);
   card.addEventListener("pointercancel", end);
 
-  // Трекпад Mac: горизонтальный свайп двумя пальцами (как в «Почте»).
-  // Приходят события wheel с deltaX. После того как пальцы отпущены, macOS ещё
-  // шлёт «инерционные» события с затухающим deltaX — их распознаём и гасим,
-  // иначе карточка уезжает дальше и потом прыгает назад.
-  let raw = null, quietTimer = 0, phase = "idle", peak = 0, decays = 0, frame = 0;
-  const gain = v => {
-    // Резиновое сопротивление: до кнопки — 1:1, дальше всё туже.
-    const a = Math.abs(v), sgn = Math.sign(v);
-    if (v * dir < 0) return sgn * Math.min(a / 4, 30);
-    return a <= SWIPE_OPEN ? v : sgn * (SWIPE_OPEN + (a - SWIPE_OPEN) * 0.55);
-  };
-  const paint = () => {
-    frame = 0;
-    if (raw === null) return;
-    const x = gain(raw);
-    li.classList.toggle("is-armed", x * dir > card.offsetWidth * 0.55);
-    setX(li, card, x, false);
-  };
-  const settle = () => {
-    // Пальцы отпущены: решаем, что делать, и плавно доводим карточку.
-    if (phase !== "drag") return;
-    phase = "coast";                                     // дальше — только гасим инерцию
-    const x = gain(raw), travel = x * dir, width = card.offsetWidth;
-    raw = null;
-    if (frame) { cancelAnimationFrame(frame); frame = 0; }
-    if (travel > width * 0.55) {
-      setX(li, card, dir * width, true);
-      setTimeout(() => runSwipeAction(li, li.querySelector(".swipe-action").classList[1]), 220);
-    } else if (travel > SWIPE_OPEN * 0.65) {
-      setX(li, card, dir * SWIPE_OPEN, true);
-      li.classList.add("is-open");
-      li.classList.remove("is-armed");
-      openRow = li;
-    } else {
-      closeSwipe(li);
-    }
-  };
-  // Слушаем всю строку, а не карточку: карточка уезжает из-под курсора.
+  /* --- трекпад Mac: жест = намерение, без слежения за пальцами ---
+   * Копим горизонтальный сдвиг; как только он явно в одну сторону —
+   * плавно открываем (или закрываем) кнопку анимацией и до конца жеста,
+   * включая инерцию macOS, все события игнорируем. Поэтому ничего не
+   * «убегает» и не дёргается. */
+  let acc = 0, busy = false, quiet = 0;
   li.addEventListener("wheel", e => {
     const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
-    if (phase === "idle" && !horizontal) return;          // это прокрутка списка
+    if (!busy && acc === 0 && !horizontal) return;      // вертикальная прокрутка списка
     e.preventDefault();
-    clearTimeout(quietTimer);
-    // Тишина 120 мс = жест закончен; ещё через 250 мс тишины — можно новый жест.
-    quietTimer = setTimeout(() => {
-      if (phase === "drag") settle();
-      quietTimer = setTimeout(() => { phase = "idle"; }, 250);
-    }, 120);
-    if (phase === "coast") return;
-    const d = Math.abs(e.deltaX);
-    if (phase === "idle") {
-      if (openRow && openRow !== li) closeSwipe(openRow);
-      phase = "drag"; peak = d; decays = 0;
-      raw = li.classList.contains("is-open") ? dir * SWIPE_OPEN : 0;
+    clearTimeout(quiet);
+    quiet = setTimeout(() => { acc = 0; busy = false; }, 180);   // жест закончен
+    if (busy) return;
+    acc += -e.deltaX;                                   // вправо пальцами = положительное
+    if (Math.abs(acc) < 24) return;
+    busy = true;
+    const side = acc > 0 ? "right" : "left";
+    const opposite = { right: "left", left: "right" }[side];
+    if (li.dataset.open === opposite) closeSwipe(li);   // свайп обратно — закрыть
+    else if (side === "right" && acts.lead) openSwipe(li, "right");
+    else if (side === "left" && acts.trail) openSwipe(li, "left");
+    else {
+      // В эту сторону кнопок нет — короткий «упор», чтобы было понятно.
+      card.animate([{ transform: "none" }, { transform: `translateX(${side === "right" ? 10 : -10}px)` }, { transform: "none" }],
+        { duration: 260, easing: "ease-out" });
     }
-    // Начало инерции: скорость падает несколько событий подряд после пика.
-    if (d > peak) { peak = d; decays = 0; }
-    else if (d < peak * 0.7 && d < 6) { if (++decays >= 3) { settle(); return; } }
-    raw -= e.deltaX;
-    if (!frame) frame = requestAnimationFrame(paint);
   }, { passive: false });
 }
 
-// Тап мимо приоткрытой карточки закрывает её.
+// Тап мимо открытой карточки закрывает её.
 document.addEventListener("pointerdown", e => {
   if (openRow && !openRow.contains(e.target)) closeSwipe(openRow);
 });
@@ -502,6 +484,7 @@ function runSwipeAction(li, kind) {
   if (kind === "start") startTask(id, li);
   else if (kind === "finish") finishTask(id);
   else if (kind === "undo") undoTask(id);
+  else if (kind === "delete") deleteTaskWithUndo(id);
 }
 
 function render() {
@@ -673,13 +656,36 @@ function onDelete() {
   }
   btn.dataset.armed = ""; btn.textContent = "Удалить";
   dialog.close();
-  // Сначала строка плавно схлопывается, потом удаляем данные и перерисовываем.
+  deleteTaskWithUndo(id);
+}
+
+// Удаление задачи (со всеми отметками) с возможностью отменить в течение 5 секунд.
+function deleteTaskWithUndo(id) {
+  const task = Store.getTask(id);
+  if (!task) return;
+  const occ = Store.data.occurrences.filter(o => o.taskId === id).map(o => ({ ...o }));
   const row = document.querySelector(`.task[data-id="${CSS.escape(id)}"]`);
-  const remove = () => { Store.deleteTask(id); render(); toast("Задача удалена."); };
+  if (openRow === row) openRow = null;
+  const remove = () => {
+    Store.deleteTask(id);
+    render();
+    toast(`«${task.title}» удалена.`, "Отменить", () => {
+      Store.data.tasks.push(task);
+      Store.data.occurrences.push(...occ);
+      Store.save();
+      flash.added = task.id;
+      render();
+    });
+  };
   if (row && !prefersReducedMotion()) {
-    row.style.height = row.offsetHeight + "px";
-    row.classList.add("anim-out");
-    row.addEventListener("animationend", remove, { once: true });
+    // Карточка уезжает влево и строка схлопывается.
+    const h = row.offsetHeight;
+    const card = row.querySelector(".task-card");
+    card.style.transition = "transform .25s ease-in, opacity .25s";
+    card.style.transform = "translateX(-110%)";
+    card.style.opacity = "0";
+    row.animate([{ height: h + "px", marginBottom: "0px" }, { height: "0px", marginBottom: "-10px" }],
+      { duration: 260, delay: 180, easing: "ease-in", fill: "forwards" }).onfinish = remove;
   } else {
     remove();
   }
@@ -1071,12 +1077,18 @@ function setupViews() {
 /* ================= Прочее ================= */
 
 let toastTimer;
-function toast(text) {
+function toast(text, actionLabel, onAction) {
   const node = document.getElementById("toast");
-  node.textContent = text;
+  node.replaceChildren(el("span", null, text));
+  if (actionLabel) {
+    const b = el("button", "toast-action", actionLabel);
+    b.type = "button";
+    b.addEventListener("click", () => { node.hidden = true; clearTimeout(toastTimer); onAction(); });
+    node.append(b);
+  }
   node.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { node.hidden = true; }, 3000);
+  toastTimer = setTimeout(() => { node.hidden = true; }, actionLabel ? 5000 : 3000);
 }
 
 function addDemoData() {
@@ -1118,7 +1130,8 @@ document.getElementById("banner-close").addEventListener("click", () => { docume
 let lastDay = dateKey();
 function minuteTick() {
   if (dateKey() !== lastDay) { lastDay = dateKey(); closePastDays(); }
-  render();
+  // Не перерисовываем, пока открыта кнопка свайпа или окно — иначе всё закроется само.
+  if (!openRow && !document.querySelector("dialog[open]")) render();
   checkReminders();
 }
 
