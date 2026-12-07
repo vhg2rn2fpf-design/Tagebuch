@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612071840">
+  <link rel="stylesheet" href="style.css?v=202612071846">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -30,7 +30,7 @@
       <button class="tab is-active" data-view="tasks">
         <span class="tab-icon" aria-hidden="true">✓</span><span>Задачи</span>
       </button>
-      <button class="tab" data-view="history" disabled title="Этап 5">
+      <button class="tab" data-view="history">
         <span class="tab-icon" aria-hidden="true">◷</span><span>История</span>
       </button>
       <button class="tab" data-view="goals" disabled title="Этап 6">
@@ -73,6 +73,14 @@
         <summary>Другие дни <span class="count" id="other-count"></span></summary>
         <ul class="task-list" id="other-list"></ul>
       </details>
+     </section>
+
+     <section class="view" id="view-history" hidden>
+      <header class="page-head">
+        <div><h1>История</h1></div>
+        <p class="progress" id="history-stats"></p>
+      </header>
+      <div id="history"></div>
      </section>
 
      <section class="view" id="view-settings" hidden>
@@ -226,6 +234,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612071840"></script>
+  <script src="app.js?v=202612071846"></script>
 </body>
 </html>
