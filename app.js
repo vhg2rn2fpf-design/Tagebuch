@@ -434,6 +434,46 @@ function attachSwipe(li, card, status) {
   };
   card.addEventListener("pointerup", end);
   card.addEventListener("pointercancel", end);
+
+  // Трекпад Mac: горизонтальный свайп двумя пальцами (как в «Почте»).
+  // Приходят события wheel с deltaX; жест считаем законченным, когда они стихают.
+  let raw = null, wheelTimer = 0, locked = false;
+  const show = v => (v * dir < 0 ? v / 4 : v);
+  const release = () => {
+    const width = card.offsetWidth, travel = show(raw) * dir;
+    raw = null;
+    if (locked) { locked = false; return; }
+    if (travel > SWIPE_OPEN * 0.6) {
+      setX(li, card, dir * SWIPE_OPEN, true);
+      li.classList.add("is-open");
+      li.classList.remove("is-armed");
+      openRow = li;
+    } else {
+      closeSwipe(li);
+    }
+  };
+  card.addEventListener("wheel", e => {
+    if (raw === null && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;   // это прокрутка списка
+    e.preventDefault();
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(release, locked ? 350 : 140);
+    if (locked) return;                                  // гасим инерцию после срабатывания
+    if (raw === null) {
+      if (openRow && openRow !== li) closeSwipe(openRow);
+      raw = li.classList.contains("is-open") ? dir * SWIPE_OPEN : 0;
+    }
+    raw -= e.deltaX;
+    const x = show(raw), width = card.offsetWidth;
+    const armed = x * dir > width * 0.5;
+    li.classList.toggle("is-armed", armed);
+    setX(li, card, x, false);
+    if (armed) {
+      // Полный свайп: действие сразу, как на трекпаде в iOS/macOS.
+      locked = true;
+      setX(li, card, dir * width, true);
+      setTimeout(() => runSwipeAction(li, li.querySelector(".swipe-action").classList[1]), 200);
+    }
+  }, { passive: false });
 }
 
 // Тап мимо приоткрытой карточки закрывает её.
