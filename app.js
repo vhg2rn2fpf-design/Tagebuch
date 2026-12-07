@@ -207,7 +207,7 @@ function isDone(task, date) {
 const flash = { added: null, done: null, started: null };
 
 function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return document.documentElement.dataset.motion === "off";
 }
 
 // FLIP: запоминаем положение карточек до перерисовки (в координатах документа)…
@@ -956,7 +956,7 @@ const ACCENTS = [
 const Settings = {
   KEY: "planner.settings",
   data: null,
-  defaults: { mode: "auto", lightShade: "light", darkShade: "dark", accent: "#2f6fed", notifications: false, hintSeen: false },
+  defaults: { mode: "auto", lightShade: "light", darkShade: "dark", accent: "#2f6fed", notifications: false, hintSeen: false, motion: "on" },
 
   load() {
     try { this.data = { ...this.defaults, ...JSON.parse(localStorage.getItem(this.KEY) || "{}") }; }
@@ -976,6 +976,8 @@ const Settings = {
     h.dataset.theme = dark ? "dark" : "light";
     h.dataset.shade = dark ? this.data.darkShade : this.data.lightShade;
     h.style.setProperty("--accent", this.data.accent);
+    const m = this.data.motion;
+    h.dataset.motion = (m === "off" || (m === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches)) ? "off" : "on";
     h.style.setProperty("--on-accent", isLight(this.data.accent) ? "#1c1c1e" : "#ffffff");
     // Цвет строки состояния браузера/iPhone = цвет фона.
     requestAnimationFrame(() => {
@@ -990,6 +992,8 @@ const Settings = {
 
     document.querySelectorAll("#mode-control [data-mode]").forEach(b =>
       b.addEventListener("click", () => this.set({ mode: b.dataset.mode })));
+    document.querySelectorAll("#motion-control [data-motion]").forEach(b =>
+      b.addEventListener("click", () => this.set({ motion: b.dataset.motion })));
 
     const swatch = (shade, key, theme) => {
       const b = el("button", "swatch");
@@ -1048,6 +1052,13 @@ const Settings = {
     const modes = [...document.querySelectorAll("#mode-control [data-mode]")];
     modes.forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === d.mode)));
     document.querySelector("#mode-control .seg-thumb").style.setProperty("--i", modes.findIndex(b => b.dataset.mode === d.mode));
+    const motions = [...document.querySelectorAll("#motion-control [data-motion]")];
+    motions.forEach(b => b.setAttribute("aria-checked", String(b.dataset.motion === d.motion)));
+    document.querySelector("#motion-control .seg-thumb").style.setProperty("--i", motions.findIndex(b => b.dataset.motion === d.motion));
+    const sysReduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById("motion-hint").textContent = sysReduce
+      ? "В системе включено «Уменьшить движение»: при варианте «Как в системе» анимаций не будет."
+      : "";
     document.querySelectorAll(".swatch").forEach(b =>
       b.setAttribute("aria-checked", String(d[b.dataset.key] === b.dataset.value)));
     let matched = false;

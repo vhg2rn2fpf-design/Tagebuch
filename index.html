@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612071826">
+  <link rel="stylesheet" href="style.css?v=202612071831">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -18,6 +18,8 @@
       h.dataset.theme = dark ? "dark" : "light";
       h.dataset.shade = dark ? (s.darkShade || "dark") : (s.lightShade || "light");
       if (s.accent) h.style.setProperty("--accent", s.accent);
+      var m = s.motion || "on";
+      h.dataset.motion = (m === "off" || (m === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches)) ? "off" : "on";
     } catch (e) {}
   </script>
 </head>
@@ -98,6 +100,16 @@
           <span class="setting-label">Цвет акцентов</span>
           <div class="accents" id="accents" role="radiogroup" aria-label="Цвет акцентов"></div>
         </div>
+        <div class="setting">
+          <span class="setting-label">Анимации</span>
+          <div class="segmented" id="motion-control" role="radiogroup" aria-label="Анимации">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button type="button" role="radio" data-motion="on">Включены</button>
+            <button type="button" role="radio" data-motion="system">Как в системе</button>
+            <button type="button" role="radio" data-motion="off">Выключены</button>
+          </div>
+          <span class="setting-hint" id="motion-hint"></span>
+        </div>
       </div>
 
       <h3 class="group-title">Уведомления</h3>
@@ -173,6 +185,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612071826"></script>
+  <script src="app.js?v=202612071831"></script>
 </body>
 </html>

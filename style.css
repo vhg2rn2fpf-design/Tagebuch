@@ -670,13 +670,11 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 .btn, .add-btn, .tab { transition: transform .1s, background .15s, border-color .15s, color .15s; }
 .btn:active, .chip span:active, .add-btn:active { transform: scale(.96); }
 
-/* Кто попросил меньше движения в системе — без анимаций */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
-  }
+/* Анимации выключены в настройках приложения (или «как в системе» + «Уменьшить движение») */
+html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after {
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important;
 }
 
 [hidden] { display: none !important; }
