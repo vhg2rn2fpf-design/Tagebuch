@@ -36,11 +36,68 @@
 
       <ul class="task-list" id="task-list"></ul>
 
-      <button class="add-btn" type="button" disabled title="Появится на этапе 2">
-        + Новая задача
-      </button>
+      <button class="add-btn" id="add-btn" type="button">+ Новая задача</button>
+
+      <details class="other-days" id="other-days" hidden>
+        <summary>Другие дни <span class="count" id="other-count"></span></summary>
+        <ul class="task-list" id="other-list"></ul>
+      </details>
     </main>
   </div>
+
+  <dialog class="sheet" id="task-dialog" aria-labelledby="dialog-title">
+    <form id="task-form" method="dialog" novalidate>
+      <h2 id="dialog-title">Новая задача</h2>
+      <input type="hidden" name="taskId">
+
+      <label class="field">
+        <span>Название</span>
+        <input name="title" type="text" maxlength="120" autocomplete="off" placeholder="Например, чтение книги">
+      </label>
+
+      <fieldset class="field">
+        <legend>Дни повтора</legend>
+        <div class="chips" id="days"></div>
+        <div class="presets">
+          <button type="button" class="link-btn" data-preset="all">каждый день</button>
+          <button type="button" class="link-btn" data-preset="weekdays">будни</button>
+          <button type="button" class="link-btn" data-preset="weekend">выходные</button>
+        </div>
+      </fieldset>
+
+      <div class="row">
+        <label class="field">
+          <span>Начало</span>
+          <input name="startTime" type="time" step="300">
+        </label>
+        <label class="field">
+          <span>Длительность</span>
+          <select name="duration"></select>
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Напоминание</span>
+        <select name="remindBefore"></select>
+      </label>
+
+      <label class="field" id="goal-field" hidden>
+        <span>Цель</span>
+        <select name="goalId"></select>
+      </label>
+
+      <p class="form-error" id="form-error" role="alert"></p>
+
+      <div class="actions">
+        <button type="button" class="btn danger" id="delete-btn" hidden>Удалить</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="cancel-btn">Отмена</button>
+        <button type="submit" class="btn primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="app.js"></script>
 </body>

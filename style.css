@@ -116,9 +116,22 @@ button { font: inherit; color: inherit; }
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 0 16px 0 0;
   min-height: 64px;
 }
+.task-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0 14px 16px;
+  background: none;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.task-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
 .task + .task { border-top: 1px solid var(--line); }
 
 .task-time {
@@ -183,6 +196,7 @@ button { font: inherit; color: inherit; }
 .task.is-next .task-time { color: var(--accent); }
 
 .empty { padding: 32px 16px; text-align: center; color: var(--muted); }
+.empty p { margin: 0 0 8px; }
 
 .add-btn {
   width: 100%;
@@ -194,7 +208,97 @@ button { font: inherit; color: inherit; }
   color: var(--muted);
   cursor: pointer;
 }
-.add-btn:disabled { cursor: default; }
+.add-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+.link-btn {
+  background: none; border: 0; padding: 4px 0;
+  color: var(--accent); cursor: pointer; font-size: 14px;
+}
+
+/* Другие дни */
+.other-days { margin-top: 24px; }
+.other-days summary {
+  cursor: pointer; padding: 8px 0; color: var(--muted);
+  font-size: 14px; font-weight: 600; list-style-position: inside;
+}
+.other-days .count {
+  display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px;
+  border-radius: 10px; background: var(--line); text-align: center; font-size: 12px;
+}
+.other-days .task-list { margin-top: 8px; opacity: .85; }
+
+/* ---------- Форма задачи ---------- */
+.sheet {
+  width: min(480px, 100%);
+  max-height: 100dvh;
+  margin: auto auto 0;
+  padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--surface);
+  color: var(--text);
+}
+.sheet::backdrop { background: rgb(0 0 0 / .35); }
+.sheet h2 { margin: 0 0 16px; font-size: 20px; }
+
+.field { display: block; margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+.field > span, .field > legend {
+  display: block; margin-bottom: 6px; padding: 0;
+  font-size: 13px; font-weight: 600; color: var(--muted);
+}
+.field input[type=text], .field input[type=time], .field select {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 16px; /* меньше 16px — iPhone зумит поле */
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.field select {
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 19px, calc(100% - 13px) 19px;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.field input:focus, .field select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.chips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chip span {
+  display: grid; place-items: center;
+  height: 40px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg);
+  font-size: 14px; cursor: pointer; user-select: none;
+}
+.chip input:checked + span { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.presets { display: flex; gap: 16px; margin-top: 6px; }
+
+.form-error { min-height: 1.2em; margin: 0 0 8px; color: #d93025; font-size: 14px; }
+
+.actions { display: flex; gap: 8px; align-items: center; }
+.spacer { flex: 1; }
+.btn {
+  height: 44px; padding: 0 16px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface); cursor: pointer;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.btn.danger { color: #d93025; border-color: transparent; background: none; padding: 0 4px; }
+
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  z-index: 20; max-width: calc(100% - 32px);
+  padding: 10px 16px; border-radius: 12px;
+  background: var(--text); color: var(--bg); font-size: 14px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / .2);
+}
 
 /* ---------- Компьютер ---------- */
 @media (min-width: 768px) {
@@ -228,4 +332,6 @@ button { font: inherit; color: inherit; }
   .content { padding: 40px 32px; }
   .page-head h1 { font-size: 34px; }
   .task:hover:not(.is-next) { background: color-mix(in srgb, var(--accent-soft) 40%, transparent); }
+  .sheet { margin: auto; border-radius: 20px; padding: 24px; }
+  .toast { bottom: 24px; }
 }
