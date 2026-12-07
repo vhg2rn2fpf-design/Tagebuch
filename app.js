@@ -553,7 +553,6 @@ function render() {
 
 
   const doneCount = tasks.filter(t => isDone(t, date)).length;
-  document.getElementById("swipe-hint").hidden = !tasks.length || Settings.data.hintSeen;
   document.getElementById("progress").textContent =
     tasks.length ? `${doneCount} из ${tasks.length} выполнено` : "";
 
@@ -1244,6 +1243,49 @@ function setupViews() {
   });
 }
 
+/* ================= Факт дня =================
+ * При каждом открытии приложения — новый короткий факт (не тот, что был в прошлый раз).
+ * Первый раз вместо факта — подсказка про свайпы. */
+const FACTS = [
+  "У осьминога три сердца и голубая кровь.",
+  "Мёд не портится: съедобный мёд находили в древнеегипетских гробницах.",
+  "С точки зрения ботаники банан — ягода, а клубника — нет.",
+  "Венера вращается в обратную сторону: Солнце там встаёт на западе.",
+  "Сутки на Венере длиннее, чем её год.",
+  "Летом Эйфелева башня становится выше примерно на 15 см — металл расширяется от жары.",
+  "У улитки тысячи крошечных зубов.",
+  "Сова не может вращать глазами, поэтому поворачивает голову почти на 270°.",
+  "Молния примерно в пять раз горячее поверхности Солнца.",
+  "Свет от Солнца летит до Земли около 8 минут.",
+  "Коалы спят до 20 часов в сутки.",
+  "Деревьев на Земле больше, чем звёзд в Млечном Пути: около 3 трлн против сотен миллиардов.",
+  "Морские выдры во сне держатся за лапы, чтобы их не разнесло течением.",
+  "Национальное животное Шотландии — единорог.",
+  "Самая короткая война в истории — англо-занзибарская — длилась около 40 минут.",
+  "Пчела за всю жизнь делает примерно 1/12 чайной ложки мёда.",
+  "В Антарктиде есть «Кровавый водопад» — воду окрашивает в красный оксид железа.",
+  "По исследованию 2009 года, новая привычка закрепляется в среднем за 66 дней.",
+  "Эффект Зейгарник: незаконченные дела запоминаются лучше, чем законченные.",
+  "Человек моргает примерно 15–20 раз в минуту.",
+];
+
+function showFact() {
+  const box = document.getElementById("fact");
+  const text = document.getElementById("fact-text");
+  if (!Settings.data.hintSeen) {
+    text.textContent = "Свайп по карточке открывает кнопки: вправо — «Начать», влево — «Завершить» или «Удалить». Нажатие на карточку — изменить.";
+    box.hidden = false;
+    Settings.set({ hintSeen: true });      // в следующий раз уже факт
+    return;
+  }
+  const last = Number(localStorage.getItem("planner.lastFact") ?? -1);
+  let i = Math.floor(Math.random() * FACTS.length);
+  if (i === last) i = (i + 1 + Math.floor(Math.random() * (FACTS.length - 1))) % FACTS.length;
+  localStorage.setItem("planner.lastFact", String(i));
+  text.textContent = FACTS[i];
+  box.hidden = false;
+}
+
 /* ================= Прочее ================= */
 
 let toastTimer;
@@ -1295,7 +1337,8 @@ FinishDialog.setup();
 render();
 checkReminders();
 
-document.getElementById("hint-close").addEventListener("click", () => { Settings.set({ hintSeen: true }); render(); });
+document.getElementById("hint-close").addEventListener("click", () => { document.getElementById("fact").hidden = true; });
+showFact();
 document.getElementById("banner-close").addEventListener("click", () => { document.getElementById("banner").hidden = true; });
 
 let lastDay = dateKey();

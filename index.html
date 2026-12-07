@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612071835">
+  <link rel="stylesheet" href="style.css?v=202612071840">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -59,9 +59,10 @@
         <button class="banner-close" id="banner-close" type="button" aria-label="Закрыть">✕</button>
       </div>
 
-      <div class="hint" id="swipe-hint" hidden>
-        <span>Свайп по карточке открывает кнопки: вправо — «Начать», влево — «Завершить» или «Удалить». Нажатие на карточку — изменить.</span>
-        <button type="button" id="hint-close" aria-label="Скрыть подсказку">✕</button>
+      <div class="hint" id="fact" hidden>
+        <span class="hint-ico" aria-hidden="true">💡</span>
+        <span id="fact-text"></span>
+        <button type="button" id="hint-close" aria-label="Скрыть до следующего открытия">✕</button>
       </div>
 
       <ul class="task-list" id="task-list"></ul>
@@ -225,6 +226,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612071835"></script>
+  <script src="app.js?v=202612071840"></script>
 </body>
 </html>
