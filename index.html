@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Ежедневник">
+  <title>Ежедневник</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="tabs" aria-label="Разделы">
+      <div class="brand">Ежедневник</div>
+      <button class="tab is-active" data-view="tasks">
+        <span class="tab-icon" aria-hidden="true">✓</span><span>Задачи</span>
+      </button>
+      <button class="tab" data-view="history" disabled title="Этап 5">
+        <span class="tab-icon" aria-hidden="true">◷</span><span>История</span>
+      </button>
+      <button class="tab" data-view="goals" disabled title="Этап 6">
+        <span class="tab-icon" aria-hidden="true">◎</span><span>Цели</span>
+      </button>
+    </nav>
+
+    <main class="content">
+      <header class="page-head">
+        <div>
+          <p class="page-date" id="today-date"></p>
+          <h1>Сегодня</h1>
+        </div>
+        <p class="progress" id="progress" aria-live="polite"></p>
+      </header>
+
+      <ul class="task-list" id="task-list"></ul>
+
+      <button class="add-btn" type="button" disabled title="Появится на этапе 2">
+        + Новая задача
+      </button>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
