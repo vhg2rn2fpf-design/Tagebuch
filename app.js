@@ -1085,13 +1085,15 @@ function addDemoData() {
 
 /* ================= Старт ================= */
 
+// Порядок важен: настройки и разделы — первыми, чтобы ошибка в списке задач
+// не оставила приложение без навигации и настроек.
+Settings.setup();
+setupViews();
 Store.load();
 closePastDays();
 setupForm();
 TimePicker.setup();
 render();
-Settings.setup();
-setupViews();
 checkReminders();
 
 document.getElementById("hint-close").addEventListener("click", () => { Settings.set({ hintSeen: true }); render(); });
