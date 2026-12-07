@@ -300,6 +300,40 @@ button { font: inherit; color: inherit; }
   box-shadow: 0 6px 20px rgb(0 0 0 / .2);
 }
 
+/* ---------- Выполнение ---------- */
+.task-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; }
+.btn.small { height: 34px; padding: 0 14px; border-radius: 17px; font-size: 14px; font-weight: 600; }
+.task-actions .btn.small:not(.primary) { color: var(--accent); border-color: var(--accent-soft); background: var(--accent-soft); }
+.timer {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--accent);
+}
+.timer.is-over { color: #e8710a; }
+.task.is-running { background: var(--accent-soft); }
+.task.is-running .task-time { color: var(--accent); }
+
+.dialog-note { margin: -8px 0 16px; color: var(--muted); font-size: 14px; }
+
+.notify-btn {
+  display: block; width: 100%; margin: 0 0 12px; padding: 10px;
+  border: 0; border-radius: 12px; background: var(--accent-soft); color: var(--accent);
+  font-size: 14px; cursor: pointer;
+}
+
+.banner {
+  display: flex; align-items: flex-start; gap: 12px;
+  margin: 0 0 12px; padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--accent); color: #fff;
+}
+.banner > div { flex: 1; }
+.banner p { margin: 0; }
+.banner-title { font-weight: 600; }
+.banner-body { font-size: 14px; opacity: .9; margin-top: 2px !important; }
+.banner-close { background: none; border: 0; color: #fff; font-size: 16px; cursor: pointer; padding: 2px 4px; }
+
 /* ---------- Компьютер ---------- */
 @media (min-width: 768px) {
   .app {
@@ -335,3 +369,75 @@ button { font: inherit; color: inherit; }
   .sheet { margin: auto; border-radius: 20px; padding: 24px; }
   .toast { bottom: 24px; }
 }
+
+/* ---------- Анимации ---------- */
+@keyframes fade-up   { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes row-in    { from { opacity: 0; transform: translateX(-12px); background: var(--accent-soft); } to { opacity: 1; transform: none; } }
+@keyframes row-out   { to { opacity: 0; height: 0; min-height: 0; transform: translateX(24px); } }
+@keyframes check-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes tick-draw { from { transform: translateY(-1px) rotate(45deg) scale(0); } to { transform: translateY(-1px) rotate(45deg) scale(1); } }
+@keyframes done-glow { from { background: color-mix(in srgb, var(--done) 18%, transparent); } to { background: transparent; } }
+@keyframes start-in  { from { background: transparent; } }
+@keyframes sheet-up  { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes pop-in    { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes toast-in  { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes pulse     { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* Появление экрана при загрузке */
+.content { animation: fade-up .35s ease-out both; }
+
+/* Новая задача въезжает, удалённая схлопывается */
+.task.anim-in  { animation: row-in .4s ease-out both; }
+.task.anim-out { animation: row-out .3s ease-in forwards; overflow: hidden; }
+
+/* Галочка «выстреливает», строка коротко подсвечивается зелёным */
+.task.anim-done { animation: done-glow .9s ease-out; }
+.task.anim-done .check { animation: check-pop .35s cubic-bezier(.3, 1.6, .5, 1); }
+.task.anim-done .check::after { animation: tick-draw .25s .12s ease-out both; }
+.task.is-done .task-title { transition: color .3s; }
+
+/* Старт задачи: строка плавно окрашивается, точка таймера пульсирует */
+.task.anim-start { animation: start-in .5s ease-out; }
+.timer::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+  border-radius: 50%; background: currentColor; vertical-align: 2px;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* Окна: снизу на телефоне, «всплытие» на компьютере */
+.sheet[open] { animation: sheet-up .28s cubic-bezier(.2, .8, .3, 1); }
+.sheet[open]::backdrop { animation: backdrop-in .25s ease-out; }
+@media (min-width: 768px) { .sheet[open] { animation-name: pop-in; } }
+
+.toast:not([hidden]) { animation: toast-in .25s ease-out; }
+.banner:not([hidden]) { animation: fade-up .3s ease-out; }
+
+/* Отклик на нажатие */
+.btn, .check, .chip span, .add-btn, .tab { transition: transform .1s, background .15s, border-color .15s, color .15s; }
+.btn:active, .check:active, .chip span:active, .add-btn:active { transform: scale(.96); }
+
+/* Кто попросил меньше движения в системе — без анимаций */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+[hidden] { display: none !important; }
+
+/* На телефоне таймер и «Завершить» уходят на вторую строку, чтобы не сжимать название */
+@media (max-width: 767px) {
+  .task.is-running { flex-wrap: wrap; }
+  .task.is-running .task-actions {
+    width: 100%;
+    justify-content: space-between;
+    padding: 0 0 14px 80px;
+    margin-top: -6px;
+  }
+  .task.is-running .timer { font-size: 18px; }
+}
+.task.is-next .task-actions .btn.small:not(.primary),
+.task.is-running .task-actions .btn.small:not(.primary) { background: var(--surface); }

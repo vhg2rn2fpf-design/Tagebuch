@@ -9,6 +9,9 @@
  *               startedAt, finishedAt (ISO | null), timerDuration (мин),
  *               conclusion, comment }
  * Goal:       { id, title, parentId | null, comment }
+ *
+ * Служебные поля: data.lastClosedDate — последний день, закрытый «в полночь»;
+ * data.notified — { "дата|taskId|тип": true } — какие напоминания уже показаны.
  */
 
 const STORAGE_KEY = "planner.v1";
@@ -32,6 +35,8 @@ const Store = {
     if (!this.data || this.data.version !== 1) {
       this.data = { version: 1, tasks: [], occurrences: [], goals: [] };
     }
+    this.data.notified ||= {};
+    this.data.lastClosedDate ||= dateKey(addDays(new Date(), -1));
   },
 
   save() {
@@ -88,6 +93,31 @@ function uid() {
 function dateKey(d = new Date()) {
   const p = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function addDays(d, n) {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+
+function parseDateKey(key) {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+// Время начала задачи сегодня как Date.
+function startDate(task, base = new Date()) {
+  const [h, m] = task.startTime.split(":").map(Number);
+  return new Date(base.getFullYear(), base.getMonth(), base.getDate(), h, m);
+}
+
+// 01:05 / 1:02:03
+function formatClock(ms) {
+  const total = Math.floor(Math.abs(ms) / 1000);
+  const h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60), sec = total % 60;
+  const p = n => String(n).padStart(2, "0");
+  return h ? `${h}:${p(m)}:${p(sec)}` : `${p(m)}:${p(sec)}`;
 }
 
 function toMinutes(hhmm) {
@@ -151,8 +181,62 @@ function isDone(task, date) {
   return !!o && o.status === "done";
 }
 
+// Правая часть строки: «Начать» → таймер + «Завершить» → галочка.
+function taskActions(t, date, li) {
+  const o = Store.findOccurrence(t.id, date);
+  const status = o ? o.status : "planned";
+  const box = el("div", "task-actions");
+
+  if (status === "started") {
+    li.classList.add("is-running");
+    const timer = el("span", "timer");
+    timer.dataset.started = o.startedAt;
+    timer.dataset.duration = String(o.timerDuration);
+    updateTimerNode(timer);
+    const finish = el("button", "btn small primary", "Завершить");
+    finish.type = "button";
+    finish.addEventListener("click", () => finishTask(t.id));
+    box.append(timer, finish);
+  } else if (status === "done") {
+    const btn = el("button", "check");
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", "true");
+    btn.setAttribute("aria-label", `Выполнено: ${t.title}. Нажмите дважды, чтобы вернуть в план`);
+    btn.addEventListener("click", () => {
+      // Отмена отметки в два нажатия, чтобы не снять галочку случайно.
+      if (btn.dataset.armed !== "1") {
+        btn.dataset.armed = "1";
+        toast("Нажмите ещё раз, чтобы вернуть задачу в план.");
+        setTimeout(() => { btn.dataset.armed = ""; }, 3000);
+        return;
+      }
+      Object.assign(o, { status: "planned", startedAt: null, finishedAt: null });
+      Store.save();
+      render();
+    });
+    box.append(btn);
+  } else {
+    const start = el("button", "btn small", "Начать");
+    start.type = "button";
+    start.addEventListener("click", () => openStartDialog(t.id));
+    box.append(start);
+  }
+  return box;
+}
+
+// Одноразовые анимации: какую строку подсветить при следующей отрисовке.
+const flash = { added: null, done: null, started: null };
+
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function taskRow(t, { date, isNext, withCheck }) {
   const li = el("li", "task");
+  li.dataset.id = t.id;
+  if (flash.added === t.id) li.classList.add("anim-in");
+  if (withCheck && flash.done === t.id) li.classList.add("anim-done");
+  if (withCheck && flash.started === t.id) li.classList.add("anim-start");
   const done = withCheck && isDone(t, date);
   if (done) li.classList.add("is-done");
   if (isNext) li.classList.add("is-next");
@@ -177,24 +261,7 @@ function taskRow(t, { date, isNext, withCheck }) {
   open.append(body);
   li.append(open);
 
-  if (withCheck) {
-    const btn = el("button", "check");
-    btn.type = "button";
-    btn.setAttribute("aria-pressed", String(done));
-    btn.setAttribute("aria-label", `${done ? "Снять отметку" : "Отметить выполненной"}: ${t.title}`);
-    btn.addEventListener("click", () => {
-      // Временно: простое переключение. На этапе 3 будет «Начать → таймер → Завершить».
-      const o = Store.ensureOccurrence(t.id, date);
-      if (o.status === "done") {
-        o.status = "planned"; o.finishedAt = null;
-      } else {
-        o.status = "done"; o.finishedAt = new Date().toISOString();
-      }
-      Store.save();
-      render();
-    });
-    li.append(btn);
-  }
+  if (withCheck) li.append(taskActions(t, date, li));
   return li;
 }
 
@@ -208,7 +275,8 @@ function render() {
 
   const list = document.getElementById("task-list");
   const tasks = todayTasks();
-  const next = tasks.find(t => !isDone(t, date) && toMinutes(t.startTime) >= nowMin);
+  const statusOf = t => (Store.findOccurrence(t.id, date) || { status: "planned" }).status;
+  const next = tasks.find(t => statusOf(t) === "planned" && toMinutes(t.startTime) >= nowMin);
 
   list.replaceChildren();
   if (tasks.length === 0) {
@@ -228,6 +296,7 @@ function render() {
     list.append(taskRow(t, { date, isNext: next && next.id === t.id, withCheck: true }));
   }
 
+
   const doneCount = tasks.filter(t => isDone(t, date)).length;
   document.getElementById("progress").textContent =
     tasks.length ? `${doneCount} из ${tasks.length} выполнено` : "";
@@ -239,6 +308,7 @@ function render() {
   document.getElementById("other-count").textContent = others.length;
   const otherList = document.getElementById("other-list");
   otherList.replaceChildren(...others.map(t => taskRow(t, { date, isNext: false, withCheck: false })));
+  flash.added = flash.done = flash.started = null;
 }
 
 /* ================= Форма задачи ================= */
@@ -331,6 +401,7 @@ function onSubmit(e) {
     goalId: F.goalId.value || null,
   };
   Store.upsertTask(task);
+  if (!existing) flash.added = task.id;
   dialog.close();
   render();
 
@@ -352,10 +423,180 @@ function onDelete() {
     return;
   }
   btn.dataset.armed = ""; btn.textContent = "Удалить";
-  Store.deleteTask(id);
   dialog.close();
+  // Сначала строка плавно схлопывается, потом удаляем данные и перерисовываем.
+  const row = document.querySelector(`.task[data-id="${CSS.escape(id)}"]`);
+  const remove = () => { Store.deleteTask(id); render(); toast("Задача удалена."); };
+  if (row && !prefersReducedMotion()) {
+    row.style.height = row.offsetHeight + "px";
+    row.classList.add("anim-out");
+    row.addEventListener("animationend", remove, { once: true });
+  } else {
+    remove();
+  }
+}
+
+/* ================= Выполнение: старт, таймер, завершение ================= */
+
+const startDialog = document.getElementById("start-dialog");
+const startForm = document.getElementById("start-form");
+
+function activeOccurrence() {
+  return Store.data.occurrences.find(o => o.status === "started");
+}
+
+function openStartDialog(taskId) {
+  const t = Store.getTask(taskId);
+  const running = activeOccurrence();
+  if (running && running.taskId !== taskId) {
+    const rt = Store.getTask(running.taskId);
+    toast(`Сначала завершите «${rt ? rt.title : "текущую задачу"}».`);
+    return;
+  }
+  startForm.elements.taskId.value = taskId;
+  document.getElementById("start-title").textContent = `Начать «${t.title}»?`;
+
+  const diff = Math.round((startDate(t) - new Date()) / 60000);
+  document.getElementById("start-note").textContent =
+    diff > 0 ? `По плану начало в ${t.startTime}, это через ${formatDuration(diff)}.`
+    : diff < 0 ? `По плану начало было в ${t.startTime}.`
+    : `Время начала: ${t.startTime}.`;
+  startForm.elements.duration.value = String(t.duration);
+  startDialog.showModal();
+}
+
+function setupStartDialog() {
+  const step5 = Array.from({ length: 48 }, (_, i) => 5 + i * 5);
+  fillSelect(startForm.elements.duration, step5, v => `таймер на ${formatDuration(v)}`);
+  document.getElementById("start-cancel").addEventListener("click", () => startDialog.close());
+  startForm.addEventListener("submit", e => {
+    e.preventDefault();
+    const taskId = startForm.elements.taskId.value;
+    const o = Store.ensureOccurrence(taskId, dateKey());
+    Object.assign(o, {
+      status: "started",
+      startedAt: new Date().toISOString(),   // храним момент старта, а не счётчик
+      finishedAt: null,
+      timerDuration: Number(startForm.elements.duration.value),
+    });
+    Store.save();
+    flash.started = taskId;
+    startDialog.close();
+    render();
+    ensureNotificationPermission();
+  });
+}
+
+function finishTask(taskId) {
+  const o = Store.findOccurrence(taskId, dateKey());
+  if (!o || o.status !== "started") return;
+  o.status = "done";
+  o.finishedAt = new Date().toISOString();
+  Store.save();
+  flash.done = taskId;
   render();
-  toast("Задача удалена.");
+  // Этап 4: здесь появится запрос «вывода» и комментария на следующую дату.
+}
+
+// Обновляет текст одного таймера: обратный отсчёт, после нуля — «+mm:ss».
+function updateTimerNode(node) {
+  const started = new Date(node.dataset.started).getTime();
+  const durationMs = Number(node.dataset.duration) * 60000;
+  const left = started + durationMs - Date.now();
+  node.textContent = left >= 0 ? formatClock(left) : `+${formatClock(left)}`;
+  node.classList.toggle("is-over", left < 0);
+}
+
+function tickTimers() {
+  document.querySelectorAll(".timer").forEach(updateTimerNode);
+  const o = activeOccurrence();
+  if (o) {
+    const end = new Date(o.startedAt).getTime() + o.timerDuration * 60000;
+    if (Date.now() >= end) {
+      const t = Store.getTask(o.taskId);
+      notifyOnce(`${o.date}|${o.taskId}|timer`, "Время вышло", t ? `«${t.title}» — можно завершать.` : "");
+    }
+  }
+}
+
+/* ================= Полночь: незавершённое → «пропущено» ================= */
+
+// Закрывает все дни после lastClosedDate до вчера включительно.
+// Задачи, которые в тот день не были выполнены (не начаты или не завершены), — «пропущено».
+function closePastDays() {
+  const today = dateKey();
+  let day = addDays(parseDateKey(Store.data.lastClosedDate), 1);
+  let changed = false;
+  for (let i = 0; i < 366 && dateKey(day) < today; i++, day = addDays(day, 1)) {
+    const key = dateKey(day);
+    for (const t of Store.data.tasks) {
+      if (!t.repeatDays.includes(day.getDay())) continue;
+      const o = Store.ensureOccurrence(t.id, key);
+      if (o.status !== "done" && o.status !== "skipped") o.status = "skipped";
+      changed = true;
+    }
+    Store.data.lastClosedDate = key;
+  }
+  // Подчищаем отметки о показанных напоминаниях за прошлые дни.
+  for (const k of Object.keys(Store.data.notified)) {
+    if (k.slice(0, 10) < today) { delete Store.data.notified[k]; changed = true; }
+  }
+  if (changed || Store.data.lastClosedDate !== dateKey(addDays(new Date(), -1))) {
+    Store.data.lastClosedDate = dateKey(addDays(new Date(), -1));
+    Store.save();
+  }
+}
+
+/* ================= Напоминания (пока приложение открыто) ================= */
+
+function ensureNotificationPermission() {
+  if (!("Notification" in window) || Notification.permission !== "default") return;
+  Notification.requestPermission().then(renderNotifyButton);
+}
+
+function renderNotifyButton() {
+  const btn = document.getElementById("notify-btn");
+  btn.hidden = !("Notification" in window) || Notification.permission !== "default";
+}
+
+// Показывает напоминание один раз за ключ: системное уведомление, если разрешено,
+// и всегда — баннер внутри приложения.
+function notifyOnce(key, title, body) {
+  if (Store.data.notified[key]) return;
+  Store.data.notified[key] = true;
+  Store.save();
+
+  if ("Notification" in window && Notification.permission === "granted") {
+    try { new Notification(title, { body, tag: key }); } catch (e) { /* iOS вне PWA */ }
+  }
+  showBanner(title, body);
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+}
+
+function showBanner(title, body) {
+  const banner = document.getElementById("banner");
+  banner.querySelector(".banner-title").textContent = title;
+  banner.querySelector(".banner-body").textContent = body;
+  banner.hidden = false;
+}
+
+function checkReminders() {
+  const now = Date.now();
+  const date = dateKey();
+  for (const t of todayTasks()) {
+    const o = Store.findOccurrence(t.id, date);
+    if (o && o.status !== "planned") continue;
+    const start = startDate(t).getTime();
+    // Не напоминаем о задачах, чьё начало прошло больше 30 минут назад (например, открыли приложение поздно).
+    if (now > start + 30 * 60000) continue;
+    if (t.remindBefore > 0 && now >= start - t.remindBefore * 60000 && now < start) {
+      const left = Math.max(1, Math.ceil((start - now) / 60000));
+      notifyOnce(`${date}|${t.id}|before`, `Через ${left} мин: ${t.title}`, `Начало в ${t.startTime}.`);
+    }
+    if (now >= start) {
+      notifyOnce(`${date}|${t.id}|start`, `Пора начинать: ${t.title}`, "Откройте задачу и нажмите «Начать».");
+    }
+  }
 }
 
 /* ================= Прочее ================= */
@@ -392,9 +633,25 @@ function addDemoData() {
 /* ================= Старт ================= */
 
 Store.load();
+closePastDays();
 setupForm();
+setupStartDialog();
 render();
+renderNotifyButton();
+checkReminders();
 
-// Обновляем экран раз в минуту и при возвращении во вкладку (смена «ближайшей» задачи, полночь).
-setInterval(render, 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
+document.getElementById("notify-btn").addEventListener("click", ensureNotificationPermission);
+document.getElementById("banner-close").addEventListener("click", () => { document.getElementById("banner").hidden = true; });
+
+let lastDay = dateKey();
+function minuteTick() {
+  if (dateKey() !== lastDay) { lastDay = dateKey(); closePastDays(); }
+  render();
+  checkReminders();
+}
+
+// Таймеры — каждую секунду (только текст), экран и напоминания — раз в 20 секунд
+// и при возвращении во вкладку.
+setInterval(tickTimers, 1000);
+setInterval(minuteTick, 20 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { minuteTick(); tickTimers(); } });

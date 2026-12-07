@@ -34,6 +34,16 @@
         <p class="progress" id="progress" aria-live="polite"></p>
       </header>
 
+      <button class="notify-btn" id="notify-btn" type="button" hidden>🔔 Включить уведомления</button>
+
+      <div class="banner" id="banner" role="alert" hidden>
+        <div>
+          <p class="banner-title"></p>
+          <p class="banner-body"></p>
+        </div>
+        <button class="banner-close" id="banner-close" type="button" aria-label="Закрыть">✕</button>
+      </div>
+
       <ul class="task-list" id="task-list"></ul>
 
       <button class="add-btn" id="add-btn" type="button">+ Новая задача</button>
@@ -93,6 +103,23 @@
         <span class="spacer"></span>
         <button type="button" class="btn" id="cancel-btn">Отмена</button>
         <button type="submit" class="btn primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="start-dialog" aria-labelledby="start-title">
+    <form id="start-form" method="dialog">
+      <h2 id="start-title">Начать задачу?</h2>
+      <input type="hidden" name="taskId">
+      <p class="dialog-note" id="start-note"></p>
+      <label class="field">
+        <span>Таймер</span>
+        <select name="duration"></select>
+      </label>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="start-cancel">Отмена</button>
+        <button type="submit" class="btn primary">Начать</button>
       </div>
     </form>
   </dialog>
