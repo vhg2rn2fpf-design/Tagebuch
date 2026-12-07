@@ -181,145 +181,272 @@ function isDone(task, date) {
   return !!o && o.status === "done";
 }
 
-// Правая часть строки: «Начать» → таймер + «Завершить» → галочка.
-function taskActions(t, date, li) {
-  const o = Store.findOccurrence(t.id, date);
-  const status = o ? o.status : "planned";
-  const box = el("div", "task-actions");
+// Одноразовые анимации: какую строку подсветить при следующей отрисовке.
+const flash = { added: null, done: null, started: null };
 
-  if (status === "started") {
-    li.classList.add("is-running");
-    const timer = el("span", "timer");
-    timer.dataset.started = o.startedAt;
-    timer.dataset.duration = String(o.timerDuration);
-    timer.append(el("span", "timer-dot"), el("span", "timer-digits"));
-    updateTimerNode(timer);
-    const finish = el("button", "btn small primary finish");
-    finish.type = "button";
-    finish.setAttribute("aria-label", "Завершить");
-    // Буквы по отдельности — чтобы слово «вырисовывалось» при старте.
-    [..."Завершить"].forEach((ch, i) => {
-      const l = el("span", "letter", ch);
-      l.style.setProperty("--i", i);
-      l.setAttribute("aria-hidden", "true");
-      finish.append(l);
-    });
-    finish.addEventListener("click", () => finishTask(t.id, finish));
-    box.append(timer, finish);
-  } else if (status === "done") {
-    const btn = el("button", "check");
-    btn.type = "button";
-    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.5 4.5 8.5-9.5" pathLength="20"/></svg>';
-    if (flash.fromW) btn.style.setProperty("--from-w", flash.fromW + "px");
-    btn.setAttribute("aria-pressed", "true");
-    btn.setAttribute("aria-label", `Выполнено: ${t.title}. Нажмите дважды, чтобы вернуть в план`);
-    btn.addEventListener("click", () => {
-      // Отмена отметки в два нажатия, чтобы не снять галочку случайно.
-      if (btn.dataset.armed !== "1") {
-        btn.dataset.armed = "1";
-        toast("Нажмите ещё раз, чтобы вернуть задачу в план.");
-        setTimeout(() => { btn.dataset.armed = ""; }, 3000);
-        return;
-      }
-      Object.assign(o, { status: "planned", startedAt: null, finishedAt: null });
-      Store.save();
-      render();
-    });
-    box.append(btn);
-  } else {
-    const start = el("button", "btn small", "Начать");
-    start.type = "button";
-    start.addEventListener("click", () => openStartDialog(t.id));
-    box.append(start);
-  }
-  return box;
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-// Одноразовые анимации: какую строку подсветить при следующей отрисовке.
-const flash = { added: null, done: null, started: null, fromW: null };
-
-// FLIP: запоминаем положение строк до перерисовки…
+// FLIP: запоминаем положение карточек до перерисовки (в координатах документа)…
 function snapshotRows(list) {
   const map = new Map();
-  list.querySelectorAll(".task[data-id]").forEach(r => map.set(r.dataset.id, r.getBoundingClientRect()));
+  list.querySelectorAll(".task[data-id]").forEach(r => {
+    const rect = r.getBoundingClientRect();
+    map.set(r.dataset.id, { top: rect.top + scrollY, height: rect.height });
+  });
   return map;
 }
 
 // …и после перерисовки плавно переводим их из старого положения в новое.
-// Новая задача появляется у верхнего края списка и «спускается» на своё место.
+// Новая задача появляется над списком и «спускается» на своё место, раздвигая соседей.
 function playFlip(list, before, addedId) {
-  const listTop = list.getBoundingClientRect().top;
-  const easing = "cubic-bezier(.3, .8, .3, 1)";
-  let addedRow = null, travel = 0;
-  if (addedId) {
-    addedRow = list.querySelector(`.task[data-id="${CSS.escape(addedId)}"]`);
-    if (addedRow) travel = addedRow.getBoundingClientRect().top - listTop;
+  const easing = "cubic-bezier(.25, .9, .3, 1)";
+  const addedRow = addedId && list.querySelector(`.task[data-id="${CSS.escape(addedId)}"]`);
+
+  // Если новая карточка окажется за краем экрана — сначала прокручиваем к ней.
+  if (addedRow) {
+    const r = addedRow.getBoundingClientRect();
+    const bottomBar = innerWidth < 768 ? 90 : 20;
+    if (r.bottom > innerHeight - bottomBar || r.top < 0) {
+      scrollTo({ top: scrollY + r.top - innerHeight / 3, behavior: "instant" });
+    }
   }
-  const duration = Math.min(900, 450 + travel * 0.6);
+
+  const docTop = el => el.getBoundingClientRect().top + scrollY;
+  let travel = 0;
+  if (addedRow) {
+    // Старт — верх списка или верх экрана, если список ушёл вверх; минимум 70px пути.
+    const from = Math.max(docTop(list), scrollY + 20);
+    travel = Math.max(70, docTop(addedRow) - from + 30);
+  }
+  const duration = addedRow ? Math.min(1300, 750 + travel * 0.5) : 380;
 
   list.querySelectorAll(".task[data-id]").forEach(row => {
     if (row === addedRow) return;
     const old = before.get(row.dataset.id);
     if (!old) return;
-    const now = row.getBoundingClientRect();
-    const dy = old.top - now.top;
-    const frames = [];
-    if (dy) frames.push({ transform: `translateY(${dy}px)` }, { transform: "none" });
-    if (frames.length) row.animate(frames, { duration, easing });
-    if (Math.abs(old.height - now.height) > 1) {
-      row.animate([{ height: old.height + "px", overflow: "hidden" }, { height: now.height + "px", overflow: "hidden" }],
-        { duration: 350, easing });
+    const nowTop = docTop(row), nowH = row.getBoundingClientRect().height;
+    const dy = old.top - nowTop;
+    if (Math.abs(dy) > 0.5) {
+      // Соседи раздвигаются чуть позже, когда новая карточка «долетает».
+      row.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }],
+        { duration: addedRow ? duration * 0.7 : duration, delay: addedRow ? duration * 0.25 : 0, easing, fill: "backwards" });
+    }
+    if (Math.abs(old.height - nowH) > 1) {
+      row.animate([{ height: old.height + "px" }, { height: nowH + "px" }], { duration: 350, easing });
     }
   });
 
   if (addedRow) {
     addedRow.classList.add("is-flying");
     const a = addedRow.animate([
-      { transform: `translateY(${-travel - 12}px) scale(.97)`, opacity: 0, offset: 0 },
-      { transform: `translateY(${-travel}px) scale(1)`, opacity: 1, offset: travel ? .25 : 1 },
+      { transform: `translateY(${-travel}px) scale(.92)`, opacity: 0, offset: 0 },
+      { transform: `translateY(${-travel}px) scale(1.02)`, opacity: 1, offset: .18 },
+      { transform: "translateY(0) scale(1.02)", opacity: 1, offset: .85 },
       { transform: "none", opacity: 1, offset: 1 },
-    ], { duration: travel ? duration + 150 : 350, easing });
+    ], { duration, easing: "ease-in-out" });
     a.onfinish = a.oncancel = () => addedRow.classList.remove("is-flying");
   }
 }
 
-function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function statusOf(t, date) {
+  const o = Store.findOccurrence(t.id, date);
+  return o ? o.status : "planned";
 }
 
-function taskRow(t, { date, isNext, withCheck }) {
+const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.5 4.5 8.5-9.5" pathLength="20"/></svg>';
+
+// Карточка задачи. withSwipe = false для блока «Другие дни» (там только правка).
+function taskRow(t, { date, isNext, withSwipe }) {
   const li = el("li", "task");
   li.dataset.id = t.id;
-  if (withCheck && flash.done === t.id) li.classList.add("anim-done");
-  if (withCheck && flash.started === t.id) li.classList.add("anim-start");
-  const done = withCheck && isDone(t, date);
-  if (done) li.classList.add("is-done");
+  const status = withSwipe ? statusOf(t, date) : "planned";
+  li.dataset.status = status;
+  if (status === "done") li.classList.add("is-done");
+  if (status === "started") li.classList.add("is-running");
   if (isNext) li.classList.add("is-next");
+  if (withSwipe && flash.done === t.id) li.classList.add("anim-done");
+  if (withSwipe && flash.started === t.id) li.classList.add("anim-start");
 
-  const open = el("button", "task-open");
-  open.type = "button";
-  open.setAttribute("aria-label", `Изменить задачу: ${t.title}`);
-  open.addEventListener("click", () => openTaskForm(t.id));
+  // Подложки под карточкой — открываются свайпом.
+  if (withSwipe) {
+    const action = (cls, ico, label) => {
+      const a = el("div", `swipe-action ${cls}`);
+      const b = el("button");
+      b.type = "button";
+      b.tabIndex = -1;
+      b.append(el("span", "ico", ico), el("span", null, label));
+      b.addEventListener("click", e => { e.stopPropagation(); runSwipeAction(li, cls); });
+      a.append(b);
+      return a;
+    };
+    if (status === "planned") li.append(action("start", "▶", "Начать"));
+    if (status === "started") li.append(action("finish", "✓", "Завершить"));
+    if (status === "done") li.append(action("undo", "↺", "Вернуть"));
+  }
 
-  open.append(el("span", "task-time", t.startTime));
+  const card = el("div", "task-card");
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-label",
+    `${t.title}, ${t.startTime}. ` +
+    (status === "planned" ? "Стрелка вправо — начать. " : status === "started" ? "Стрелка влево — завершить. " : "Выполнено. ") +
+    "Enter — изменить.");
+
+  const statusNode = el("span", "status");
+  if (status === "done") statusNode.innerHTML = CHECK_SVG;
+  if (status === "started") statusNode.append(el("span", "status-dot"));
+  card.append(statusNode);
+
   const body = el("div", "task-body");
   const title = el("p", "task-title");
   title.append(el("span", null, t.title));
   body.append(title);
   const meta = el("p", "task-meta");
-  meta.append(
-    el("span", null, formatDays(t.repeatDays)),
-    el("span", null, formatDuration(t.duration)),
-    el("span", null, formatReminder(t.remindBefore)),
-  );
+  meta.append(el("span", null, formatDays(t.repeatDays)), el("span", null, formatDuration(t.duration)));
+  if (t.remindBefore) meta.append(el("span", null, `🔔 ${t.remindBefore} мин`));
   const goal = t.goalId && Store.getGoal(t.goalId);
   if (goal) meta.append(el("span", "task-goal", goal.title));
   body.append(meta);
-  open.append(body);
-  li.append(open);
+  card.append(body);
 
-  if (withCheck) li.append(taskActions(t, date, li));
+  const side = el("div", "task-side");
+  if (status === "started") {
+    const o = Store.findOccurrence(t.id, date);
+    const timer = el("span", "timer");
+    timer.dataset.started = o.startedAt;
+    timer.dataset.duration = String(o.timerDuration);
+    timer.append(el("span", "timer-digits"));
+    updateTimerNode(timer);
+    side.append(timer, el("span", "timer-sub", `с ${new Date(o.startedAt).toTimeString().slice(0, 5)}`));
+  } else {
+    side.append(el("span", "task-time", t.startTime));
+  }
+  card.append(side);
+  li.append(card);
+
+  card.addEventListener("click", () => {
+    if (li.dataset.justSwiped) return;            // клик после свайпа не открывает форму
+    if (li.classList.contains("is-open")) { closeSwipe(li); return; }
+    openTaskForm(t.id);
+  });
+  card.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTaskForm(t.id); }
+    if (!withSwipe) return;
+    if (e.key === "ArrowRight" && status !== "started") runSwipeAction(li, status === "done" ? "undo" : "start");
+    if (e.key === "ArrowLeft" && status === "started") runSwipeAction(li, "finish");
+  });
+  if (withSwipe) attachSwipe(li, card, status);
   return li;
+}
+
+/* ================= Свайпы, как в iPhone =================
+ * Тянешь карточку — под ней открывается цветная подложка с действием.
+ * Короткий свайп: карточка останавливается приоткрытой, действие можно нажать.
+ * Длинный свайп (больше половины ширины): действие выполняется сразу.
+ * planned: вправо → «Начать»; started: влево → «Завершить»; done: вправо → «Вернуть».
+ */
+const SWIPE_OPEN = 120;         // ширина приоткрытой кнопки
+let openRow = null;              // приоткрытая карточка (одна на экран)
+
+function setX(li, card, x, animate) {
+  card.style.transition = animate ? "transform .32s cubic-bezier(.3, 1.1, .4, 1)" : "none";
+  card.style.transform = x ? `translateX(${x}px)` : "";
+  const action = li.querySelector(".swipe-action");
+  if (action) {
+    // Кнопка «прилипает» к краю карточки, пока тянешь.
+    const span = action.querySelector("button");
+    span.style.transition = card.style.transition;
+    span.style.transform = Math.abs(x) > SWIPE_OPEN ? `translateX(${x > 0 ? x - SWIPE_OPEN : x + SWIPE_OPEN}px)` : "";
+  }
+  li.dataset.swipe = x > 0 ? "right" : x < 0 ? "left" : "";
+}
+
+function closeSwipe(li) {
+  if (!li) return;
+  const card = li.querySelector(".task-card");
+  setX(li, card, 0, true);
+  li.classList.remove("is-open", "is-armed");
+  if (openRow === li) openRow = null;
+  setTimeout(() => { if (!li.classList.contains("is-open")) li.dataset.swipe = ""; }, 320);
+}
+
+function attachSwipe(li, card, status) {
+  const dir = status === "started" ? -1 : 1;          // в какую сторону разрешён свайп
+  let startX = 0, startY = 0, base = 0, x = 0, dragging = false, decided = false, id = null, lastX = 0, lastT = 0, vx = 0;
+
+  card.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    if (openRow && openRow !== li) closeSwipe(openRow);
+    id = e.pointerId; startX = e.clientX; startY = e.clientY;
+    base = li.classList.contains("is-open") ? dir * SWIPE_OPEN : 0;
+    x = base; dragging = false; decided = false; lastX = e.clientX; lastT = e.timeStamp; vx = 0;
+  });
+
+  card.addEventListener("pointermove", e => {
+    if (e.pointerId !== id) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    if (!decided) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      decided = true;
+      dragging = Math.abs(dx) > Math.abs(dy);         // вертикально — это прокрутка
+      if (!dragging) { id = null; return; }
+      card.setPointerCapture(id);
+    }
+    if (!dragging) return;
+    vx = (e.clientX - lastX) / Math.max(1, e.timeStamp - lastT);
+    lastX = e.clientX; lastT = e.timeStamp;
+    let nx = base + dx;
+    // В «неправильную» сторону — тугое сопротивление.
+    if (nx * dir < 0) nx = nx / 4;
+    x = nx;
+    const width = card.offsetWidth;
+    const armed = x * dir > width * 0.5;
+    if (armed !== li.classList.contains("is-armed")) {
+      li.classList.toggle("is-armed", armed);
+      if (armed && navigator.vibrate) navigator.vibrate(8);
+    }
+    setX(li, card, x, false);
+  });
+
+  const end = e => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (!dragging) return;
+    li.dataset.justSwiped = "1";
+    setTimeout(() => { delete li.dataset.justSwiped; }, 50);
+    const width = card.offsetWidth;
+    const travel = x * dir;
+    const flick = vx * dir > 0.8;                       // быстрый смах
+    if (travel > width * 0.5 || (flick && travel > SWIPE_OPEN)) {
+      // Полный свайп: карточка уезжает, действие выполняется.
+      setX(li, card, dir * width, true);
+      setTimeout(() => runSwipeAction(li, li.querySelector(".swipe-action").classList[1]), 200);
+    } else if (travel > SWIPE_OPEN * 0.6 || (flick && travel > 20)) {
+      setX(li, card, dir * SWIPE_OPEN, true);           // остаётся приоткрытой
+      li.classList.add("is-open");
+      li.classList.remove("is-armed");
+      openRow = li;
+    } else {
+      closeSwipe(li);
+    }
+  };
+  card.addEventListener("pointerup", end);
+  card.addEventListener("pointercancel", end);
+}
+
+// Тап мимо приоткрытой карточки закрывает её.
+document.addEventListener("pointerdown", e => {
+  if (openRow && !openRow.contains(e.target)) closeSwipe(openRow);
+});
+
+function runSwipeAction(li, kind) {
+  const id = li.dataset.id;
+  if (openRow === li) openRow = null;
+  if (kind === "start") startTask(id, li);
+  else if (kind === "finish") finishTask(id);
+  else if (kind === "undo") undoTask(id);
 }
 
 function render() {
@@ -334,8 +461,7 @@ function render() {
   const animate = (flash.added || flash.done || flash.started) && !prefersReducedMotion();
   const before = animate ? snapshotRows(list) : null;
   const tasks = todayTasks();
-  const statusOf = t => (Store.findOccurrence(t.id, date) || { status: "planned" }).status;
-  const next = tasks.find(t => statusOf(t) === "planned" && toMinutes(t.startTime) >= nowMin);
+  const next = tasks.find(t => statusOf(t, date) === "planned" && toMinutes(t.startTime) >= nowMin);
 
   list.replaceChildren();
   if (tasks.length === 0) {
@@ -352,11 +478,12 @@ function render() {
     list.append(empty);
   }
   for (const t of tasks) {
-    list.append(taskRow(t, { date, isNext: next && next.id === t.id, withCheck: true }));
+    list.append(taskRow(t, { date, isNext: next && next.id === t.id, withSwipe: true }));
   }
 
 
   const doneCount = tasks.filter(t => isDone(t, date)).length;
+  document.getElementById("swipe-hint").hidden = !tasks.length || Settings.data.hintSeen;
   document.getElementById("progress").textContent =
     tasks.length ? `${doneCount} из ${tasks.length} выполнено` : "";
 
@@ -366,9 +493,9 @@ function render() {
   section.hidden = others.length === 0;
   document.getElementById("other-count").textContent = others.length;
   const otherList = document.getElementById("other-list");
-  otherList.replaceChildren(...others.map(t => taskRow(t, { date, isNext: false, withCheck: false })));
+  otherList.replaceChildren(...others.map(t => taskRow(t, { date, isNext: false, withSwipe: false })));
   if (before) playFlip(list, before, flash.added);
-  flash.added = flash.done = flash.started = flash.fromW = null;
+  flash.added = flash.done = flash.started = null;
 }
 
 /* ================= Форма задачи ================= */
@@ -584,58 +711,44 @@ const TimePicker = {
 
 /* ================= Выполнение: старт, таймер, завершение ================= */
 
-const startDialog = document.getElementById("start-dialog");
-const startForm = document.getElementById("start-form");
-
 function activeOccurrence() {
   return Store.data.occurrences.find(o => o.status === "started");
 }
 
-function openStartDialog(taskId) {
+// Свайп вправо = подтверждение старта; таймер — на длительность из задачи.
+function startTask(taskId, li) {
   const t = Store.getTask(taskId);
   const running = activeOccurrence();
   if (running && running.taskId !== taskId) {
     const rt = Store.getTask(running.taskId);
     toast(`Сначала завершите «${rt ? rt.title : "текущую задачу"}».`);
+    if (li) closeSwipe(li);
     return;
   }
-  startForm.elements.taskId.value = taskId;
-  document.getElementById("start-title").textContent = `Начать «${t.title}»?`;
-
-  const diff = Math.round((startDate(t) - new Date()) / 60000);
-  document.getElementById("start-note").textContent =
-    diff > 0 ? `По плану начало в ${t.startTime}, это через ${formatDuration(diff)}.`
-    : diff < 0 ? `По плану начало было в ${t.startTime}.`
-    : `Время начала: ${t.startTime}.`;
-  startForm.elements.duration.value = String(t.duration);
-  startDialog.showModal();
-}
-
-function setupStartDialog() {
-  const step5 = Array.from({ length: 48 }, (_, i) => 5 + i * 5);
-  fillSelect(startForm.elements.duration, step5, v => `таймер на ${formatDuration(v)}`);
-  document.getElementById("start-cancel").addEventListener("click", () => startDialog.close());
-  startForm.addEventListener("submit", e => {
-    e.preventDefault();
-    const taskId = startForm.elements.taskId.value;
-    const o = Store.ensureOccurrence(taskId, dateKey());
-    Object.assign(o, {
-      status: "started",
-      startedAt: new Date().toISOString(),   // храним момент старта, а не счётчик
-      finishedAt: null,
-      timerDuration: Number(startForm.elements.duration.value),
-    });
-    Store.save();
-    flash.started = taskId;
-    startDialog.close();
-    render();
+  const o = Store.ensureOccurrence(taskId, dateKey());
+  Object.assign(o, {
+    status: "started",
+    startedAt: new Date().toISOString(),   // храним момент старта, а не счётчик
+    finishedAt: null,
+    timerDuration: t.duration,
   });
+  Store.save();
+  flash.started = taskId;
+  render();
 }
 
-function finishTask(taskId, button) {
+function undoTask(taskId) {
+  const o = Store.findOccurrence(taskId, dateKey());
+  if (!o) return;
+  Object.assign(o, { status: "planned", startedAt: null, finishedAt: null });
+  Store.save();
+  render();
+  toast("Задача снова в плане.");
+}
+
+function finishTask(taskId) {
   const o = Store.findOccurrence(taskId, dateKey());
   if (!o || o.status !== "started") return;
-  if (button) flash.fromW = button.offsetWidth;
   o.status = "done";
   o.finishedAt = new Date().toISOString();
   Store.save();
@@ -759,7 +872,7 @@ const ACCENTS = [
 const Settings = {
   KEY: "planner.settings",
   data: null,
-  defaults: { mode: "auto", lightShade: "light", darkShade: "dark", accent: "#2f6fed", notifications: false },
+  defaults: { mode: "auto", lightShade: "light", darkShade: "dark", accent: "#2f6fed", notifications: false, hintSeen: false },
 
   load() {
     try { this.data = { ...this.defaults, ...JSON.parse(localStorage.getItem(this.KEY) || "{}") }; }
@@ -805,11 +918,8 @@ const Settings = {
       preview.style.setProperty("--pv-card", shade.bg === "pastel" ? pastel("4%") : shade.card);
       preview.append(el("span", "swatch-card"));
       b.append(preview, el("span", "swatch-name", shade.name));
-      b.addEventListener("click", () => {
-        // Выбор оттенка заодно переключает режим, чтобы результат было видно сразу.
-        const mode = this.data.mode === "auto" && (theme === "dark") === this.isDark() ? "auto" : theme;
-        this.set({ [key]: shade.id, mode });
-      });
+      // Только выбираем оттенок. Режим меняется переключателем «Режим».
+      b.addEventListener("click", () => this.set({ [key]: shade.id }));
       return b;
     };
     document.getElementById("light-shades").append(...LIGHT_SHADES.map(s => swatch(s, "lightShade", "light")));
@@ -851,8 +961,9 @@ const Settings = {
 
   renderControls() {
     const d = this.data;
-    document.querySelectorAll("#mode-control [data-mode]").forEach(b =>
-      b.setAttribute("aria-checked", String(b.dataset.mode === d.mode)));
+    const modes = [...document.querySelectorAll("#mode-control [data-mode]")];
+    modes.forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === d.mode)));
+    document.querySelector("#mode-control .seg-thumb").style.setProperty("--i", modes.findIndex(b => b.dataset.mode === d.mode));
     document.querySelectorAll(".swatch").forEach(b =>
       b.setAttribute("aria-checked", String(d[b.dataset.key] === b.dataset.value)));
     let matched = false;
@@ -938,12 +1049,12 @@ Store.load();
 closePastDays();
 setupForm();
 TimePicker.setup();
-setupStartDialog();
 render();
 Settings.setup();
 setupViews();
 checkReminders();
 
+document.getElementById("hint-close").addEventListener("click", () => { Settings.set({ hintSeen: true }); render(); });
 document.getElementById("banner-close").addEventListener("click", () => { document.getElementById("banner").hidden = true; });
 
 let lastDay = dateKey();
