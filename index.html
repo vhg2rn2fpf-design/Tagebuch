@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612071903">
+  <link rel="stylesheet" href="style.css?v=202612071916">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -69,8 +69,10 @@
 
       <button class="add-btn" id="add-btn" type="button">+ Новая задача</button>
 
+      <div id="upcoming"></div>
+
       <details class="other-days" id="other-days" hidden>
-        <summary>Другие дни <span class="count" id="other-count"></span></summary>
+        <summary>Позже <span class="count" id="other-count"></span></summary>
         <ul class="task-list" id="other-list"></ul>
       </details>
      </section>
@@ -80,7 +82,11 @@
         <div><h1>История</h1></div>
         <p class="progress" id="history-stats"></p>
       </header>
-      <div class="date-strip" id="date-strip" role="tablist" aria-label="Даты"></div>
+      <div class="ds-wrap">
+        <button type="button" class="ds-arrow" data-dir="-1" aria-label="Раньше">‹</button>
+        <div class="date-strip" id="date-strip" aria-label="Даты"></div>
+        <button type="button" class="ds-arrow" data-dir="1" aria-label="Позже">›</button>
+      </div>
       <div id="history"></div>
      </section>
 
@@ -147,12 +153,21 @@
       </label>
 
       <fieldset class="field">
-        <legend>Дни повтора</legend>
-        <div class="chips" id="days"></div>
-        <div class="presets">
-          <button type="button" class="link-btn" data-preset="all">каждый день</button>
-          <button type="button" class="link-btn" data-preset="weekdays">будни</button>
-          <button type="button" class="link-btn" data-preset="weekend">выходные</button>
+        <legend id="days-legend">Дни повтора</legend>
+        <div id="repeat-box">
+          <div class="chips" id="days"></div>
+          <div class="presets">
+            <button type="button" class="link-btn" data-preset="all">каждый день</button>
+            <button type="button" class="link-btn" data-preset="weekdays">будни</button>
+            <button type="button" class="link-btn" data-preset="weekend">выходные</button>
+            <button type="button" class="link-btn once-btn" id="once-btn">единоразово</button>
+          </div>
+        </div>
+        <div id="once-box" hidden>
+          <input type="date" name="onceDate" class="once-date">
+          <div class="presets">
+            <button type="button" class="link-btn" id="repeat-btn">← повторять по дням</button>
+          </div>
         </div>
       </fieldset>
 
@@ -247,6 +262,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612071903"></script>
+  <script src="app.js?v=202612071916"></script>
 </body>
 </html>

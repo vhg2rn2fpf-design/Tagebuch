@@ -584,7 +584,7 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
   margin: 0 4px 6px;
 }
-.h-head h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.h-head h2 { margin: 0; font-size: 17px; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .h-sub { font-weight: 500; color: var(--muted); font-size: 14px; }
 .h-count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .h-list {
@@ -615,7 +615,10 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 .h-body { flex: 1; min-width: 0; }
 .h-title { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .h-meta { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
-.h-note { margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; white-space: pre-line; }
+.h-note {
+  margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; white-space: pre-line;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 .h-time { flex: 0 0 auto; font-size: 14px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .h-more { display: block; margin: 4px auto 16px; }
 
@@ -635,6 +638,17 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 .h-day.is-past .h-list { background: color-mix(in srgb, var(--surface) 60%, var(--bg)); }
 
 
+/* Следующие дни на экране задач */
+#upcoming { margin-top: 24px; }
+.up-day { margin: 0 0 18px; }
+.up-head { margin: 0 4px 8px; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.up-day .task-card { opacity: .92; }
+.once-date {
+  width: 100%; height: 44px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px;
+}
+.once-btn { margin-left: auto; }
+
 /* Просмотр выполненной задачи */
 .view-block { margin: 0 0 14px; }
 .view-label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
@@ -646,26 +660,38 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 
 
 /* Полоса с датами */
-.date-strip {
+.ds-wrap {
   position: sticky; top: 0; z-index: 5;
-  display: flex; align-items: center; gap: 4px;
-  overflow-x: auto; scrollbar-width: none;
-  margin: 0 -16px 12px; padding: calc(6px + env(safe-area-inset-top)) 16px 8px;
+  display: flex; align-items: center;
+  margin: 0 -16px 12px; padding: env(safe-area-inset-top) 0 0;
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }
+.date-strip {
+  flex: 1; min-width: 0;
+  display: flex; align-items: center; gap: 4px;
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  padding: 6px 16px 8px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+          mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+}
 .date-strip::-webkit-scrollbar { display: none; }
+.ds-arrow { display: none; }
 .ds-day {
   flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%;
-  border: 0; background: none; cursor: pointer;
+  border: 0; background: none; cursor: pointer; color: inherit;
   font: inherit; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .ds-day.is-past { color: var(--muted); }
 .ds-day.is-future { color: var(--accent); }
+.ds-day.is-empty { opacity: .4; }
 .ds-day.is-today { background: var(--accent); color: var(--on-accent); }
-.ds-day.is-selected:not(.is-today) { background: var(--accent-soft); }
+.ds-day.is-selected:not(.is-today) { background: var(--accent-soft); opacity: 1; }
 .ds-day:active { transform: scale(.92); }
-.ds-sep { color: var(--line); padding: 0 2px; }
+.ds-month {
+  flex: 0 0 auto; padding: 0 4px 0 8px;
+  font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+}
 .h-day { scroll-margin-top: 70px; }
 .h-day.is-flash .h-list { animation: day-flash 1s ease-out; }
 @keyframes day-flash { 0% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
@@ -676,7 +702,7 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 @media (min-width: 768px) {
   .app {
     display: grid;
-    grid-template-columns: 220px 1fr;
+    grid-template-columns: 220px minmax(0, 1fr);
     padding-bottom: 0;
   }
   .tabs {
@@ -702,7 +728,13 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
   .tab-icon { font-size: 16px; width: 18px; text-align: center; }
   .tab.is-active { background: var(--accent-soft); }
   .content { padding: 40px 32px; width: 100%; }
-  .date-strip { margin: 0 -32px 16px; padding: 8px 32px; }
+  .ds-wrap { margin: 0 -32px 16px; padding: 0 20px; }
+  .ds-arrow {
+    display: grid; place-items: center; flex: 0 0 auto;
+    width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line);
+    background: var(--surface); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer;
+  }
+  .ds-arrow:hover { border-color: var(--accent); color: var(--accent); }
   .h-grid {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
     gap: 16px; align-items: stretch;

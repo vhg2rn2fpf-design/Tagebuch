@@ -24,7 +24,7 @@ Element.prototype.animate = function (...args) {
 };
 
 /* ================= Модель данных (ТЗ, раздел 3) =================
- * Task:       { id, title, repeatDays: [0..6] (0 = вс, как Date.getDay),
+ * Task:       { id, title, repeatDays: [0..6] (0 = вс, как Date.getDay), once: "YYYY-MM-DD" | null (разовая),
  *               startTime: "HH:MM", remindBefore: мин, duration: мин, goalId | null }
  * Occurrence: { id, taskId, date: "YYYY-MM-DD",
  *               status: "planned" | "started" | "done" | "skipped",
@@ -147,6 +147,10 @@ function toMinutes(hhmm) {
   return h * 60 + m;
 }
 
+function formatRepeat(t) {
+  return t.once ? `разово, ${parseDateKey(t.once).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}` : formatDays(t.repeatDays);
+}
+
 function formatDays(days) {
   if (days.length === 7) return "каждый день";
   const weekdays = [1, 2, 3, 4, 5];
@@ -165,8 +169,14 @@ function formatDuration(min) {
   return m ? `${h} ч ${m} мин` : `${h} ч`;
 }
 
+// Бывает ли задача в этот день: разовая — только в свою дату, остальные — по дням недели.
+function occursOn(task, d) {
+  return task.once ? task.once === dateKey(d) : task.repeatDays.includes(d.getDay());
+}
+
 // Ближайший день недели (начиная с завтра), когда задача повторяется.
 function nextDayName(task) {
+  if (task.once) return formatDateHuman(parseDateKey(task.once));
   const today = new Date().getDay();
   for (let i = 1; i <= 7; i++) {
     const d = (today + i) % 7;
@@ -184,18 +194,19 @@ function el(tag, className, text) {
 
 /* ================= Экран задач ================= */
 
+const UPCOMING_DAYS = 7;   // сколько следующих дней показывать под сегодняшними задачами
+
 function todayTasks() {
-  const day = new Date().getDay();
-  return Store.data.tasks
-    .filter(t => t.repeatDays.includes(day))
-    .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
+  return tasksOn(new Date());
 }
 
+// Задачи, которых нет ни сегодня, ни в ближайшие дни (разовые на далёкую дату). Прошедшие разовые — нет.
 function otherTasks() {
-  const day = new Date().getDay();
+  const today = new Date();
+  const days = Array.from({ length: UPCOMING_DAYS + 1 }, (_, i) => addDays(today, i));
   return Store.data.tasks
-    .filter(t => !t.repeatDays.includes(day))
-    .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
+    .filter(t => !days.some(d => occursOn(t, d)) && !(t.once && t.once < dateKey(today)))
+    .sort((a, b) => (a.once || "").localeCompare(b.once || "") || toMinutes(a.startTime) - toMinutes(b.startTime));
 }
 
 function isDone(task, date) {
@@ -327,12 +338,12 @@ function taskRow(t, { date, isNext, withSwipe }) {
   title.append(el("span", null, t.title));
   body.append(title);
   const meta = el("p", "task-meta");
-  meta.append(el("span", null, formatDays(t.repeatDays)), el("span", null, formatDuration(t.duration)));
+  meta.append(el("span", null, formatRepeat(t)), el("span", null, formatDuration(t.duration)));
   if (t.remindBefore) meta.append(el("span", null, `🔔 ${t.remindBefore} мин`));
   const goal = t.goalId && Store.getGoal(t.goalId);
   if (goal) meta.append(el("span", "task-goal", goal.title));
   body.append(meta);
-  if (withSwipe) {
+  {
     const o = Store.findOccurrence(t.id, date);
     const note = status === "done" && o && o.conclusion ? ["Вывод: ", o.conclusion]
       : o && o.comment ? ["💬 ", o.comment] : null;
@@ -556,7 +567,24 @@ function render() {
   document.getElementById("progress").textContent =
     tasks.length ? `${doneCount} из ${tasks.length} выполнено` : "";
 
-  // Задачи других дней — свёрнутым блоком, чтобы их можно было найти и изменить.
+  // Следующие дни — под кнопкой «Новая задача».
+  const upcoming = document.getElementById("upcoming");
+  upcoming.replaceChildren();
+  for (let i = 1; i <= UPCOMING_DAYS; i++) {
+    const d = addDays(now, i), key = dateKey(d);
+    const dayTasks = tasksOn(d);
+    if (!dayTasks.length) continue;
+    const sec = el("section", "up-day");
+    const [title, sub] = dayTitle(key);
+    const h = el("h2", "up-head", title);
+    if (sub) h.append(el("span", "h-sub", ` · ${sub}`));
+    const ul = el("ul", "task-list");
+    ul.append(...dayTasks.map(t => taskRow(t, { date: key, isNext: false, withSwipe: false })));
+    sec.append(h, ul);
+    upcoming.append(sec);
+  }
+
+  // Задачи на далёкие даты — свёрнутым блоком, чтобы их можно было найти и изменить.
   const others = otherTasks();
   const section = document.getElementById("other-days");
   section.hidden = others.length === 0;
@@ -610,6 +638,14 @@ function fillSelect(select, values, format) {
   }));
 }
 
+// Разовая задача: вместо дней недели — одна дата.
+function setOnce(on) {
+  form.dataset.once = on ? "1" : "";
+  document.getElementById("repeat-box").hidden = on;
+  document.getElementById("once-box").hidden = !on;
+  document.getElementById("days-legend").textContent = on ? "Дата" : "Дни повтора";
+}
+
 function setupForm() {
   // Дни недели — чекбоксы-«чипы» в порядке пн…вс.
   const daysBox = document.getElementById("days");
@@ -627,6 +663,9 @@ function setupForm() {
   const step5 = (from, to) => Array.from({ length: (to - from) / 5 + 1 }, (_, i) => from + i * 5);
   fillSelect(F.remindBefore, step5(0, 120), v => (v ? `за ${v} мин` : "не напоминать"));
   fillSelect(F.duration, step5(5, 240), formatDuration);
+
+  document.getElementById("once-btn").addEventListener("click", () => setOnce(true));
+  document.getElementById("repeat-btn").addEventListener("click", () => setOnce(false));
 
   document.querySelectorAll("[data-preset]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -657,8 +696,11 @@ function openTaskForm(taskId) {
   F.startTime.value = t ? t.startTime : "09:00";
   F.remindBefore.value = String(t ? t.remindBefore : 10);
   F.duration.value = String(t ? t.duration : 30);
-  const days = t ? t.repeatDays : [new Date().getDay()];
+  const days = t && !t.once ? t.repeatDays : [new Date().getDay()];
   form.querySelectorAll("input[name=day]").forEach(i => { i.checked = days.includes(Number(i.value)); });
+  F.onceDate.min = dateKey();
+  F.onceDate.value = t && t.once ? t.once : dateKey();
+  setOnce(!!(t && t.once));
 
   // Цели: список появится, когда будут цели (этап 6).
   const goals = Store.data.goals;
@@ -674,7 +716,7 @@ function openTaskForm(taskId) {
     const dates = [];
     const today = new Date();
     const todayOcc = Store.findOccurrence(t.id, dateKey(today));
-    if (t.repeatDays.includes(today.getDay()) && !(todayOcc && todayOcc.status === "done")) dates.push(today);
+    if (occursOn(t, today) && !(todayOcc && todayOcc.status === "done")) dates.push(today);
     let d = today;
     while (dates.length < 8 && (d = nextTaskDate(t, d))) dates.push(d);
     fillSelect(F.commentDate, dates.map(dateKey), key => formatDateHuman(parseDateKey(key)));
@@ -705,14 +747,17 @@ function onSubmit(e) {
   const repeatDays = [...form.querySelectorAll("input[name=day]:checked")].map(i => Number(i.value));
 
   if (!title) { error.textContent = "Введите название задачи."; F.title.focus(); return; }
-  if (!repeatDays.length) { error.textContent = "Выберите хотя бы один день недели."; return; }
+  const once = form.dataset.once === "1" ? F.onceDate.value : null;
+  if (form.dataset.once === "1" && !once) { error.textContent = "Выберите дату."; return; }
+  if (!once && !repeatDays.length) { error.textContent = "Выберите хотя бы один день недели."; return; }
   if (!F.startTime.value) { error.textContent = "Укажите время начала."; return; }
 
   const existing = F.taskId.value && Store.getTask(F.taskId.value);
   const task = {
     id: existing ? existing.id : uid(),
     title,
-    repeatDays: repeatDays.sort((a, b) => a - b),
+    repeatDays: once ? [] : repeatDays.sort((a, b) => a - b),
+    once,
     startTime: F.startTime.value,
     remindBefore: Number(F.remindBefore.value),
     duration: Number(F.duration.value),
@@ -732,7 +777,7 @@ function onSubmit(e) {
   dialog.close();
   render();
 
-  if (!task.repeatDays.includes(new Date().getDay())) {
+  if (!occursOn(task, new Date())) {
     toast(`Сохранено. Задача появится ${nextDayName(task)}.`);
   }
 }
@@ -924,6 +969,7 @@ function completeTask(taskId, conclusion) {
 
 // Ближайшая дата после `after` (не включая), когда задача повторяется.
 function nextTaskDate(task, after = new Date()) {
+  if (task.once) return task.once > dateKey(after) ? parseDateKey(task.once) : null;
   for (let i = 1; i <= 7; i++) {
     const d = addDays(after, i);
     if (task.repeatDays.includes(d.getDay())) return d;
@@ -1039,7 +1085,7 @@ function closePastDays() {
   for (let i = 0; i < 366 && dateKey(day) < today; i++, day = addDays(day, 1)) {
     const key = dateKey(day);
     for (const t of Store.data.tasks) {
-      if (!t.repeatDays.includes(day.getDay())) continue;
+      if (!occursOn(t, day)) continue;
       const o = Store.ensureOccurrence(t.id, key);
       if (o.status !== "done" && o.status !== "skipped") o.status = "skipped";
       changed = true;
@@ -1291,7 +1337,7 @@ function dayTitle(key) {
 
 function tasksOn(d) {
   return Store.data.tasks
-    .filter(t => t.repeatDays.includes(d.getDay()))
+    .filter(t => occursOn(t, d))
     .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
 }
 
@@ -1369,18 +1415,22 @@ function historyDays() {
     rows: byDate.get(key).sort(([a], [b]) => toMinutes(a.startTime) - toMinutes(b.startTime)),
   }));
   const todayRows = tasksOn(today).map(t => [t, Store.findOccurrence(t.id, todayKey)]);
+  // Будущее — до конца месяца (если до него меньше недели — ещё и следующий месяц).
+  let horizon = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+  if ((horizon - today) / 86400000 < HISTORY_FUTURE_DAYS) horizon = new Date(today.getFullYear(), today.getMonth() + 2, 0);
+  const futureCount = Math.round((parseDateKey(dateKey(horizon)) - parseDateKey(todayKey)) / 86400000);
   const future = [];
-  for (let i = 1; i <= HISTORY_FUTURE_DAYS; i++) {
+  for (let i = 1; i <= futureCount; i++) {
     const d = addDays(today, i), key = dateKey(d);
     const rows = tasksOn(d).map(t => [t, Store.findOccurrence(t.id, key)]);
     if (rows.length) future.push({ key, kind: "future", rows });
   }
-  return { pastAll, today: todayRows.length ? { key: todayKey, kind: "today", rows: todayRows } : null, future };
+  return { pastAll, today: todayRows.length ? { key: todayKey, kind: "today", rows: todayRows } : null, future, horizon };
 }
 
 function renderHistory() {
   const root = document.getElementById("history");
-  const { pastAll, today, future } = historyDays();
+  const { pastAll, today, future, horizon } = historyDays();
   const past = pastAll.slice(-historyLimit);           // последние N дней
   const hiddenPast = pastAll.length - past.length;
 
@@ -1409,36 +1459,52 @@ function renderHistory() {
   parts.push(pastAll.length ? pastGrid : el("p", "empty", "Здесь появятся выполненные задачи прошлых дней."));
   if (hiddenPast) parts.push(more());
   root.replaceChildren(...parts);
-  renderDateStrip([...past, ...(today ? [today] : []), ...future]);
+  renderDateStrip(past.length ? past[0].key : dateKey(), dateKey(horizon));
 }
 
-// Полоса с датами: просто числа; нажатие — прокрутка к дню.
-function renderDateStrip(days) {
+// Полоса с датами: просто числа, все дни подряд от первого дня истории до горизонта.
+// Листается влево-вправо (палец, трекпад, колесо мыши, стрелки). Нажатие — прокрутка к дню.
+function renderDateStrip(fromKey, toKey) {
   const strip = document.getElementById("date-strip");
   const todayKey = dateKey();
   strip.replaceChildren();
   let prevMonth = null;
-  for (const d of days) {
-    const date = parseDateKey(d.key);
-    if (prevMonth !== null && date.getMonth() !== prevMonth) strip.append(el("span", "ds-sep", "|"));
-    prevMonth = date.getMonth();
-    const b = el("button", `ds-day is-${d.kind}`, String(date.getDate()));
+  for (let d = parseDateKey(fromKey); dateKey(d) <= toKey; d = addDays(d, 1)) {
+    const key = dateKey(d);
+    if (d.getMonth() !== prevMonth) {
+      strip.append(el("span", "ds-month", d.toLocaleDateString("ru-RU", { month: "short" }).replace(".", "")));
+      prevMonth = d.getMonth();
+    }
+    const kind = key < todayKey ? "past" : key === todayKey ? "today" : "future";
+    const b = el("button", `ds-day is-${kind}`, String(d.getDate()));
     b.type = "button";
-    b.dataset.date = d.key;
-    b.title = date.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+    b.dataset.date = key;
+    b.title = d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+    const target = document.querySelector(`#history .h-day[data-date="${key}"]`);
+    if (!target) b.classList.add("is-empty");
     b.addEventListener("click", () => {
-      const target = document.querySelector(`#history [data-date="${d.key}"]`);
-      if (!target) return;
+      const t = document.querySelector(`#history .h-day[data-date="${key}"]`);
       strip.querySelectorAll(".ds-day").forEach(x => x.classList.toggle("is-selected", x === b));
-      target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
-      target.classList.remove("is-flash"); void target.offsetWidth; target.classList.add("is-flash");
+      if (!t) { toast("В этот день задач нет."); return; }
+      t.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+      t.classList.remove("is-flash"); void t.offsetWidth; t.classList.add("is-flash");
     });
     strip.append(b);
   }
-  strip.hidden = days.length === 0;
   // Сегодня — в центре полосы.
-  const t = strip.querySelector(`[data-date="${todayKey}"]`) || strip.lastElementChild;
+  const t = strip.querySelector(`[data-date="${todayKey}"]`);
   if (t) strip.scrollLeft = t.offsetLeft - strip.clientWidth / 2 + t.offsetWidth / 2;
+}
+
+function setupDateStrip() {
+  const strip = document.getElementById("date-strip");
+  // Колесо мыши (вертикальное) листает полосу по горизонтали.
+  strip.addEventListener("wheel", e => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
+  }, { passive: false });
+  document.querySelectorAll(".ds-arrow").forEach(btn => btn.addEventListener("click", () => {
+    strip.scrollBy({ left: Number(btn.dataset.dir) * strip.clientWidth * 0.8, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }));
 }
 
 function openTaskWithComment(taskId, key) {
@@ -1541,6 +1607,7 @@ closePastDays();
 setupForm();
 TimePicker.setup();
 FinishDialog.setup();
+setupDateStrip();
 render();
 checkReminders();
 
