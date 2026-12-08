@@ -1374,25 +1374,18 @@ function tasksOn(d) {
     .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
 }
 
+// Одна строка: время · название · отметка справа; под ней — максимум одна строка (вывод или комментарий).
 function historyItem(t, o, kind) {
   const status = o ? o.status : "planned";
   const li = el("li", `h-item is-${status}`);
-  const ico = el("span", "h-ico");
-  if (status === "done") ico.innerHTML = CHECK_SVG;
-  else if (status === "started") ico.append(el("span", "status-dot"));
-  else if (status === "skipped") ico.textContent = "–";
-  li.append(ico);
-
+  li.append(el("span", "h-time", t.startTime));
   const body = el("div", "h-body");
   body.append(el("p", "h-title", t.title));
-  const meta = [];
-  if (status === "done") meta.push(finishedMeta(o) || "выполнено"); else if (status === "skipped") meta.push("пропущено");
-  else if (status === "started") meta.push("идёт сейчас");
-  else meta.push(formatDuration(t.duration));
-  body.append(el("p", "h-meta", meta.join(" · ")));
-  if (o && o.conclusion) body.append(el("p", "h-note", `Вывод: ${o.conclusion}`));
-  if (o && o.comment) body.append(el("p", "h-note", `💬 ${o.comment}`));
-  li.append(body, el("span", "h-time", t.startTime));
+  const note = status === "done" ? o.conclusion : o && o.comment ? `💬 ${o.comment}` : "";
+  if (note) body.append(el("p", "h-note", note));
+  li.append(body);
+  const mark = el("span", "h-mark", status === "done" ? "✓" : status === "skipped" ? "пропущено" : status === "started" ? "идёт" : "");
+  li.append(mark);
 
   if (status === "done") {
     li.classList.add("is-tappable");
@@ -1400,10 +1393,8 @@ function historyItem(t, o, kind) {
     li.setAttribute("role", "button");
     li.addEventListener("click", () => openDoneView(t.id, o.date, true));
     li.addEventListener("keydown", e => { if (e.key === "Enter") openDoneView(t.id, o.date, true); });
-    return li;
-  }
-  // Будущее и сегодняшнее невыполненное — нажатием открывается задача с комментарием на эту дату.
-  if (kind !== "past" && status !== "done") {
+  } else if (kind !== "past") {
+    // Будущее и сегодняшнее — открыть задачу с комментарием на эту дату.
     li.classList.add("is-tappable");
     li.tabIndex = 0;
     li.setAttribute("role", "button");
@@ -1420,7 +1411,7 @@ function historyDay(key, kind, rows) {
   const head = el("header", "h-head");
   const [title, sub] = dayTitle(key);
   const h = el("h2", null, title);
-  if (sub) h.append(el("span", "h-sub", ` · ${sub}`));
+  if (sub) h.append(el("span", "h-sub", ` ${sub.replace(/^[а-яё]+, /, "")}`));
   head.append(h);
   if (kind !== "future") {
     const done = rows.filter(([, o]) => o && o.status === "done").length;
