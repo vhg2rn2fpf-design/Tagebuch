@@ -159,8 +159,11 @@ function formatDays(days) {
   return WEEK_ORDER.filter(d => days.includes(d)).map(d => DAY_NAMES[d]).join(", ");
 }
 
+// Эмодзи в карточках можно выключить в настройках (💡 у фактов остаётся всегда).
+const emo = (e, text) => (Settings.data.emoji ? `${e} ${text}` : text);
+
 function formatReminder(min) {
-  return min > 0 ? `🔔 за ${min} мин` : "без напоминания";
+  return min > 0 ? emo("🔔", `за ${min} мин`) : "без напоминания";
 }
 
 function formatDuration(min) {
@@ -200,14 +203,6 @@ function todayTasks() {
   return tasksOn(new Date());
 }
 
-// Задачи, которых нет ни сегодня, ни в ближайшие дни (разовые на далёкую дату). Прошедшие разовые — нет.
-function otherTasks() {
-  const today = new Date();
-  const days = Array.from({ length: UPCOMING_DAYS + 1 }, (_, i) => addDays(today, i));
-  return Store.data.tasks
-    .filter(t => !days.some(d => occursOn(t, d)) && !(t.once && t.once < dateKey(today)))
-    .sort((a, b) => (a.once || "").localeCompare(b.once || "") || toMinutes(a.startTime) - toMinutes(b.startTime));
-}
 
 function isDone(task, date) {
   const o = Store.findOccurrence(task.id, date);
@@ -291,10 +286,11 @@ function statusOf(t, date) {
 const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.5 4.5 8.5-9.5" pathLength="20"/></svg>';
 
 // Карточка задачи. withSwipe = false для блока «Другие дни» (там только правка).
-function taskRow(t, { date, isNext, withSwipe }) {
+function taskRow(t, { date, isNext, withSwipe, past = false }) {
   const li = el("li", "task");
   li.dataset.id = t.id;
-  const status = withSwipe ? statusOf(t, date) : "planned";
+  const status = withSwipe || past ? statusOf(t, date) : "planned";
+  if (past) li.classList.add("is-past");
   li.dataset.status = status;
   if (status === "done") li.classList.add("is-done");
   if (status === "started") li.classList.add("is-running");
@@ -339,20 +335,21 @@ function taskRow(t, { date, isNext, withSwipe }) {
   body.append(title);
   const meta = el("p", "task-meta");
   meta.append(el("span", null, formatRepeat(t)), el("span", null, formatDuration(t.duration)));
-  if (t.remindBefore) meta.append(el("span", null, `🔔 ${t.remindBefore} мин`));
+  if (t.remindBefore) meta.append(el("span", null, Settings.data.emoji ? `🔔 ${t.remindBefore} мин` : `напомнит за ${t.remindBefore} мин`));
   const goal = t.goalId && Store.getGoal(t.goalId);
   if (goal) { const gs = el("span", "task-goal", goal.title); gs.title = goalPath(goal.id); meta.append(gs); }
   body.append(meta);
   {
     const o = Store.findOccurrence(t.id, date);
     const note = status === "done" && o && o.conclusion ? ["Вывод: ", o.conclusion]
-      : o && o.comment ? ["💬 ", o.comment] : null;
+      : o && o.comment ? [Settings.data.emoji ? "💬 " : "Заметка: ", o.comment] : null;
     if (note) {
       const p = el("p", "task-note");
       p.append(el("span", "lbl", note[0]), document.createTextNode(note[1]));
       body.append(p);
     }
   }
+  if (past && status === "skipped") body.append(el("p", "task-meta", "пропущено"));
   card.append(body);
 
   const side = el("div", "task-side");
@@ -373,10 +370,11 @@ function taskRow(t, { date, isNext, withSwipe }) {
   card.addEventListener("click", () => {
     if (li.dataset.justSwiped) return;            // клик после свайпа не открывает форму
     if (li.classList.contains("is-open")) { closeSwipe(li); return; }
-    status === "done" ? openDoneView(t.id, date) : openTaskForm(t.id);
+    if (status === "done") openDoneView(t.id, date);
+    else if (!past) openTaskForm(t.id);
   });
   card.addEventListener("keydown", e => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); status === "done" ? openDoneView(t.id, date) : openTaskForm(t.id); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (status === "done") openDoneView(t.id, date); else if (!past) openTaskForm(t.id); }
     if (!withSwipe) return;
     const acts = SWIPE_ACTIONS[status] || {};
     if (e.key === "ArrowRight" && acts.lead) openSwipe(li, "right");
@@ -567,30 +565,29 @@ function render() {
   document.getElementById("progress").textContent =
     tasks.length ? `${doneCount} из ${tasks.length} выполнено` : "";
 
-  // Следующие дни — под кнопкой «Новая задача».
+  // Под сегодняшними — завтра, в самом низу — вчера.
   const upcoming = document.getElementById("upcoming");
   upcoming.replaceChildren();
-  for (let i = 1; i <= UPCOMING_DAYS; i++) {
-    const d = addDays(now, i), key = dateKey(d);
-    const dayTasks = tasksOn(d);
-    if (!dayTasks.length) continue;
-    const sec = el("section", "up-day");
+  const daySection = (key, rows, cls) => {
+    const sec = el("section", `up-day ${cls}`);
     const [title, sub] = dayTitle(key);
     const h = el("h2", "up-head", title);
     if (sub) h.append(el("span", "h-sub", ` · ${sub}`));
     const ul = el("ul", "task-list");
-    ul.append(...dayTasks.map(t => taskRow(t, { date: key, isNext: false, withSwipe: false })));
+    ul.append(...rows);
     sec.append(h, ul);
     upcoming.append(sec);
-  }
+  };
+  const tomorrow = addDays(now, 1), tKey = dateKey(tomorrow);
+  const tTasks = tasksOn(tomorrow);
+  if (tTasks.length) daySection(tKey, tTasks.map(t => taskRow(t, { date: tKey, isNext: false, withSwipe: false })), "is-tomorrow");
+  const yKey = dateKey(addDays(now, -1));
+  const yRows = Store.data.occurrences
+    .filter(o => o.date === yKey && (o.status === "done" || o.status === "skipped") && Store.getTask(o.taskId))
+    .map(o => Store.getTask(o.taskId))
+    .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
+  if (yRows.length) daySection(yKey, yRows.map(t => taskRow(t, { date: yKey, isNext: false, withSwipe: false, past: true })), "is-yesterday");
 
-  // Задачи на далёкие даты — свёрнутым блоком, чтобы их можно было найти и изменить.
-  const others = otherTasks();
-  const section = document.getElementById("other-days");
-  section.hidden = others.length === 0;
-  document.getElementById("other-count").textContent = others.length;
-  const otherList = document.getElementById("other-list");
-  otherList.replaceChildren(...others.map(t => taskRow(t, { date, isNext: false, withSwipe: false })));
   if (before) playFlip(list, before, flash.added);
   if (!document.getElementById("view-history").hidden) renderHistory();
   flash.added = flash.done = flash.started = null;
@@ -1199,7 +1196,7 @@ const ACCENTS = [
 const Settings = {
   KEY: "planner.settings",
   data: null,
-  defaults: { mode: "auto", lightShade: "light", darkShade: "dark", accent: "#2f6fed", notifications: false, hintSeen: false, motion: "on" },
+  defaults: { mode: "auto", lightShade: "light", darkShade: "dark", accent: "#2f6fed", notifications: false, hintSeen: false, motion: "on", emoji: true },
 
   load() {
     try { this.data = { ...this.defaults, ...JSON.parse(localStorage.getItem(this.KEY) || "{}") }; }
@@ -1233,6 +1230,10 @@ const Settings = {
     this.apply();
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.apply());
 
+    document.getElementById("emoji-switch").addEventListener("change", e => {
+      this.set({ emoji: e.target.checked });
+      if (typeof render === "function" && Store.data) { render(); renderHistory(); }
+    });
     document.querySelectorAll("#mode-control [data-mode]").forEach(b =>
       b.addEventListener("click", () => this.set({ mode: b.dataset.mode })));
     document.querySelectorAll("#motion-control [data-motion]").forEach(b =>
@@ -1326,6 +1327,7 @@ const Settings = {
       : perm === "denied" ? "Уведомления запрещены в браузере. Разрешите их для этого сайта в настройках браузера."
       : sw.checked ? "Придут за N минут до начала, в момент начала и когда выйдет время таймера."
       : "Сейчас напоминания видны только баннером внутри приложения.";
+    document.getElementById("emoji-switch").checked = !!d.emoji;
   },
 };
 
@@ -1345,7 +1347,7 @@ function setupViews() {
       if (tab.disabled || tab.classList.contains("is-active")) return;
       document.querySelectorAll(".tab").forEach(t => t.classList.toggle("is-active", t === tab));
       document.querySelectorAll(".view").forEach(v => { v.hidden = v.id !== `view-${tab.dataset.view}`; });
-      if (tab.dataset.view === "history") renderHistory();
+      if (tab.dataset.view === "history") { stripMonth = 0; renderHistory(); }
       if (tab.dataset.view === "goals") renderGoals();
       window.scrollTo(0, 0);
     });
@@ -1365,7 +1367,8 @@ function dayTitle(key) {
   const rel = { 0: "Сегодня", 1: "Завтра", [-1]: "Вчера" }[diff];
   const full = d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long",
     ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
-  return rel ? [rel, full] : [full.charAt(0).toUpperCase() + full.slice(1), ""];
+  const f = full.replace(" г.", "");
+  return rel ? [rel, f] : [f.charAt(0).toUpperCase() + f.slice(1), ""];
 }
 
 function tasksOn(d) {
@@ -1381,7 +1384,7 @@ function historyItem(t, o, kind) {
   li.append(el("span", "h-time", t.startTime));
   const body = el("div", "h-body");
   body.append(el("p", "h-title", t.title));
-  const note = status === "done" ? o.conclusion : o && o.comment ? `💬 ${o.comment}` : "";
+  const note = status === "done" ? o.conclusion : o && o.comment ? emo("💬", o.comment) : "";
   if (note) body.append(el("p", "h-note", note));
   li.append(body);
   const mark = el("span", "h-mark", status === "done" ? "✓" : status === "skipped" ? "пропущено" : status === "started" ? "идёт" : "");
@@ -1439,9 +1442,8 @@ function historyDays() {
     rows: byDate.get(key).sort(([a], [b]) => toMinutes(a.startTime) - toMinutes(b.startTime)),
   }));
   const todayRows = tasksOn(today).map(t => [t, Store.findOccurrence(t.id, todayKey)]);
-  // Будущее — до конца месяца (если до него меньше недели — ещё и следующий месяц).
-  let horizon = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-  if ((horizon - today) / 86400000 < HISTORY_FUTURE_DAYS) horizon = new Date(today.getFullYear(), today.getMonth() + 2, 0);
+  // Будущее — до конца текущего месяца или до конца месяца, открытого в полосе дат (если он позже).
+  const horizon = new Date(today.getFullYear(), today.getMonth() + 1 + Math.max(0, stripMonth), 0);
   const futureCount = Math.round((parseDateKey(dateKey(horizon)) - parseDateKey(todayKey)) / 86400000);
   const future = [];
   for (let i = 1; i <= futureCount; i++) {
@@ -1455,16 +1457,8 @@ function historyDays() {
 function renderHistory() {
   const root = document.getElementById("history");
   const { pastAll, today, future, horizon } = historyDays();
-  const past = pastAll.slice(-historyLimit);           // последние N дней
+  const past = stripMonth < 0 ? pastAll : pastAll.slice(-historyLimit);   // последние N дней (листая назад — все)
   const hiddenPast = pastAll.length - past.length;
-
-  let doneAll = 0, totalAll = 0;
-  for (const d of pastAll) {
-    totalAll += d.rows.length;
-    doneAll += d.rows.filter(([, o]) => o.status === "done").length;
-  }
-  document.getElementById("history-stats").textContent =
-    totalAll ? `выполнено ${Math.round(doneAll / totalAll * 100)}%` : "";
 
   const more = () => {
     const b = el("button", "link-btn h-more", `Показать ещё (${hiddenPast} дн.)`);
@@ -1475,49 +1469,58 @@ function renderHistory() {
 
   // Телефон — лента; Mac / ПК — те же карточки дней сеткой (CSS .h-grid).
   const upcoming = el("div", "h-grid");
-  if (today) upcoming.append(historyDay(today.key, "today", today.rows));
-  if (future.length) upcoming.append(el("h3", "group-title h-group in-grid", "Впереди"), ...future.map(d => historyDay(d.key, d.kind, d.rows)));
+  if (future.length) upcoming.append(...future.map(d => historyDay(d.key, d.kind, d.rows)));
   const pastGrid = el("div", "h-grid");
   for (const d of [...past].reverse()) pastGrid.append(historyDay(d.key, d.kind, d.rows));
-  const parts = [upcoming, el("h3", "group-title h-group", "Прошедшие")];
+  const parts = [el("h3", "group-title h-group h-first", "Впереди"), upcoming, el("h3", "group-title h-group", "Прошедшие")];
   parts.push(pastAll.length ? pastGrid : el("p", "empty", "Здесь появятся выполненные задачи прошлых дней."));
   if (hiddenPast) parts.push(more());
   root.replaceChildren(...parts);
-  renderDateStrip(past.length ? past[0].key : dateKey(), dateKey(horizon));
+  renderDateStrip(pastAll.length ? pastAll[0].key : dateKey());
 }
 
-// Полоса с датами: просто числа, все дни подряд от первого дня истории до горизонта.
-// Листается влево-вправо (палец, трекпад, колесо мыши, стрелки). Нажатие — прокрутка к дню.
-function renderDateStrip(fromKey, toKey) {
+// Полоса с датами: дни одного месяца (1…31), листается внутри месяца.
+// Стрелки ‹ › — предыдущий / следующий месяц. Нажатие на число — прокрутка к дню.
+let stripMonth = 0;              // смещение в месяцах от текущего
+let stripFirstKey = null;        // первый день истории — левая граница стрелок
+
+function stripMonthDate() {
+  const n = new Date();
+  return new Date(n.getFullYear(), n.getMonth() + stripMonth, 1);
+}
+
+function renderDateStrip(firstKey) {
+  stripFirstKey = firstKey;
   const strip = document.getElementById("date-strip");
   const todayKey = dateKey();
+  const m = stripMonthDate();
+  const name = m.toLocaleDateString("ru-RU", { month: "long", ...(m.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+  document.getElementById("ds-title").textContent = (name.charAt(0).toUpperCase() + name.slice(1)).replace(" г.", "");
   strip.replaceChildren();
-  let prevMonth = null;
-  for (let d = parseDateKey(fromKey); dateKey(d) <= toKey; d = addDays(d, 1)) {
+  for (let d = new Date(m); d.getMonth() === m.getMonth(); d = addDays(d, 1)) {
     const key = dateKey(d);
-    if (d.getMonth() !== prevMonth) {
-      strip.append(el("span", "ds-month", d.toLocaleDateString("ru-RU", { month: "short" }).replace(".", "")));
-      prevMonth = d.getMonth();
-    }
     const kind = key < todayKey ? "past" : key === todayKey ? "today" : "future";
     const b = el("button", `ds-day is-${kind}`, String(d.getDate()));
     b.type = "button";
     b.dataset.date = key;
     b.title = d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
-    const target = document.querySelector(`#history .h-day[data-date="${key}"]`);
-    if (!target) b.classList.add("is-empty");
+    if (kind !== "today" && !document.querySelector(`#history .h-day[data-date="${key}"]`)) b.classList.add("is-empty");
     b.addEventListener("click", () => {
       const t = document.querySelector(`#history .h-day[data-date="${key}"]`);
       strip.querySelectorAll(".ds-day").forEach(x => x.classList.toggle("is-selected", x === b));
-      if (!t) { toast("В этот день задач нет."); return; }
+      if (!t) { toast(key === todayKey ? "Сегодняшние задачи — на главном экране." : "В этот день задач нет."); return; }
       t.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
       t.classList.remove("is-flash"); void t.offsetWidth; t.classList.add("is-flash");
     });
     strip.append(b);
   }
-  // Сегодня — в центре полосы.
+  const first = parseDateKey(firstKey);
+  const minOffset = (first.getFullYear() - new Date().getFullYear()) * 12 + first.getMonth() - new Date().getMonth();
+  document.querySelector('.ds-arrow[data-dir="-1"]').disabled = stripMonth <= Math.min(0, minOffset);
+  document.querySelector('.ds-arrow[data-dir="1"]').disabled = stripMonth >= 12;
+  // В текущем месяце — сегодня в центре, в других — с начала.
   const t = strip.querySelector(`[data-date="${todayKey}"]`);
-  if (t) strip.scrollLeft = t.offsetLeft - strip.clientWidth / 2 + t.offsetWidth / 2;
+  strip.scrollLeft = t ? t.offsetLeft - strip.clientWidth / 2 + t.offsetWidth / 2 : 0;
 }
 
 function setupDateStrip() {
@@ -1527,7 +1530,14 @@ function setupDateStrip() {
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
   }, { passive: false });
   document.querySelectorAll(".ds-arrow").forEach(btn => btn.addEventListener("click", () => {
-    strip.scrollBy({ left: Number(btn.dataset.dir) * strip.clientWidth * 0.8, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    stripMonth += Number(btn.dataset.dir);
+    renderHistory();
+    // Прокрутить историю к первому дню этого месяца, где есть задачи.
+    const prefix = dateKey(stripMonthDate()).slice(0, 7);
+    const days = [...document.querySelectorAll("#history .h-day")].filter(d => d.dataset.date.startsWith(prefix));
+    const target = stripMonth > 0 ? days[0] : stripMonth < 0 ? days[days.length - 1] : null;
+    if (target) target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+    else if (stripMonth === 0) window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
   }));
 }
 
