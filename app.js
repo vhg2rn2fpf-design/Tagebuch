@@ -672,7 +672,9 @@ function render() {
   const ds = DayStack.state();
   document.getElementById("view-tasks").classList.toggle("is-day-done", dayDone);
   if (dayDone && !ds.expanded && !DayStack.holdOpen) {
-    list.append(DayStack.node(tasks, date));
+    const stackNode = DayStack.node(tasks, date);
+    list.append(stackNode);
+    DayStack.applyReveal(stackNode);
   } else {
     if (dayDone && !DayStack.holdOpen) list.append(DayStack.collapseRow());
     for (const t of tasks) {
@@ -1526,6 +1528,7 @@ const DayStack = {
     // Конец дня на Mac — в 2 раза медленнее (просьба владельца); «Свернуть» и телефон — как в эталоне.
     const k = finale && animRate() < 1 ? 2 : 1;
     const T = Object.fromEntries(Object.entries(this.T).map(([n, v]) => [n, v * k])), dur = T.move;
+    this.busy(T.label + 60 * k + T.starIn + 100);
     const radius = getComputedStyle(rows[0].querySelector(".task-card")).borderRadius;
     const layer = this.overlay();
     const clones = rows.map((row, i) => this.cloneAt(layer, row, rows.length - i));
@@ -1534,15 +1537,10 @@ const DayStack = {
     render();                                              // конечный вид: стопка (пока без надписи)
     const stack = list.querySelector(".day-stack");
     const card = stack.querySelector(".day-stack-card");
-    const inner = [stack.querySelector(".day-stack-body"), stack.querySelector(".day-stack-chev"), stack.querySelector(".day-stack-star")];
     this.flipFrom(null, before, dur);
     const sr = card.getBoundingClientRect();
-    inner.forEach(x => {
-      // Звезда «открывает глаз»: медленно растёт и разгорается, чуть позже надписи.
-      if (x.classList.contains("day-stack-star")) x.animate([{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "none" }],
-        { duration: T.starIn, delay: T.label + 60 * k, easing: "cubic-bezier(.25, .1, .25, 1)", fill: "backwards" });
-      else x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.labelIn, delay: T.label, easing: "ease-out", fill: "backwards" });
-    });
+    this.reveal = { start: performance.now(), T, k };
+    this.applyReveal(stack);
     clones.forEach(({ c, rr }, i) => {
       const p = this.stackPose(i, rr, sr, radius);
       c.animate([{ transform: "translate3d(0,0,0)", clipPath: `inset(0 0 0 0 round ${radius})`, opacity: 1 },
@@ -1559,10 +1557,12 @@ const DayStack = {
 
   // Раскрыть: карточки выезжают из стопки на свои места (обратная геометрия), всё ниже едет вместе с ними.
   expand() {
+    this.reveal = null;
     this.save({ expanded: true });
     const list = document.getElementById("task-list");
     if (prefersReducedMotion()) { render(); return; }
     const dur = this.T.move;
+    this.busy(dur + 400);
     const sr = list.querySelector(".day-stack-card").getBoundingClientRect();
     const before = this.snapBelow();
     render();
@@ -1584,9 +1584,28 @@ const DayStack = {
     if (bar) bar.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: dur * .3, easing: "ease-out", fill: "backwards" });
   },
 
+  // Появление надписи и звезды. Если список перерисуют посреди анимации, новая стопка продолжает её с того же места.
+  reveal: null,
+  applyReveal(stack) {
+    const rv = this.reveal;
+    if (!rv || !stack || prefersReducedMotion()) return;
+    const { T, k } = rv, el = performance.now() - rv.start;
+    if (el > T.label + 60 * k + T.starIn) { this.reveal = null; return; }
+    const star = stack.querySelector(".day-stack-star");
+    // Звезда «открывает глаз»: медленно растёт и разгорается, чуть позже надписи.
+    star.animate([{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "none" }],
+      { duration: T.starIn, delay: T.label + 60 * k - el, easing: "cubic-bezier(.25, .1, .25, 1)", fill: "backwards" });
+    [stack.querySelector(".day-stack-body"), stack.querySelector(".day-stack-chev")].forEach(x =>
+      x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.labelIn, delay: T.label - el, easing: "ease-out", fill: "backwards" }));
+  },
+
+  // Пока идёт анимация стопки, фоновые перерисовки (синхронизация, минутный тик) ждут — иначе звезда и надпись появились бы рывком.
+  busyUntil: 0,
+  busy(ms) { this.busyUntil = Math.max(this.busyUntil, performance.now() + ms); },
   // Последняя задача выполнена: дождаться анимации галочки, потом сложить в стопку.
   finale() {
     if (prefersReducedMotion()) { this.holdOpen = false; render(); return; }
+    this.busy(1150 / animRate() + 200);
     setTimeout(() => this.collapse(true), 1150 / animRate());
   },
 };
@@ -2774,10 +2793,19 @@ showFact();
 document.getElementById("banner-close").addEventListener("click", () => { document.getElementById("banner").hidden = true; });
 
 let lastDay = dateKey();
+// Перерисовка «извне» (таймер, синхронизация): не посреди анимации стопки, а сразу после неё.
+function safeRender() {
+  const wait = DayStack.busyUntil - performance.now();
+  clearTimeout(safeRender.t);
+  if (wait > 0) { safeRender.t = setTimeout(safeRender, wait + 50); return false; }
+  if (!openRow && !document.querySelector("dialog[open]")) render();
+  return true;
+}
+
 function minuteTick() {
   if (dateKey() !== lastDay) { lastDay = dateKey(); closePastDays(); }
   // Не перерисовываем, пока открыта кнопка свайпа или окно — иначе всё закроется само.
-  if (!openRow && !document.querySelector("dialog[open]")) render();
+  safeRender();
   checkReminders();
 }
 

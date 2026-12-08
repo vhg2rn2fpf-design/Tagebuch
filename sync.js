@@ -183,7 +183,7 @@ const Sync = {
       Store.save();
       this.applying = false;
       if (!document.querySelector("dialog[open]")) {
-        render();
+        if (typeof safeRender === "function") safeRender(); else render();
         if (!document.getElementById("view-history").hidden) renderHistory();
         if (!document.getElementById("view-goals").hidden) renderGoals();
       }
