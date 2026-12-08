@@ -1,7 +1,7 @@
 /* Service worker Tagebuch.
  * Онлайн — всегда свежая версия из сети (и она же кладётся в кэш).
  * Офлайн — берём из кэша, поэтому приложение открывается без интернета. */
-const CACHE = "tagebuch-202612080936";
+const CACHE = "tagebuch-202612080946";
 const SHELL = [
   "./", "index.html", "style.css", "app.js", "sync.js", "config.js", "vendor/supabase.js", "manifest.json",
   "fonts/inter-cyrillic.woff2", "fonts/inter-latin.woff2", "fonts/righteous-latin.woff2",
@@ -24,7 +24,7 @@ self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(req)
+    fetch(req, { cache: "no-store" })
       .then(res => {
         if (res.ok) {
           const copy = res.clone();

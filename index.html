@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612080936">
+  <link rel="stylesheet" href="style.css?v=202612080946">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -196,8 +196,20 @@
       <fieldset class="field">
         <legend id="days-legend">Дата</legend>
         <div id="once-box">
-          <input type="date" name="onceDate" class="once-date">
-          <button type="button" class="freq-btn" id="repeat-btn">Выбрать частоту <span aria-hidden="true">›</span></button>
+          <input type="hidden" name="onceDate">
+          <div class="once-row">
+            <button type="button" class="once-date" id="once-date-btn" aria-expanded="false"></button>
+            <button type="button" class="freq-btn" id="repeat-btn">Выбрать частоту <span aria-hidden="true">›</span></button>
+          </div>
+          <div class="cal" id="once-cal" hidden>
+            <div class="cal-head">
+              <button type="button" class="cal-nav" id="cal-prev" aria-label="Предыдущий месяц">‹</button>
+              <span class="cal-title" id="cal-title"></span>
+              <button type="button" class="cal-nav" id="cal-next" aria-label="Следующий месяц">›</button>
+            </div>
+            <div class="cal-week"><span>пн</span><span>вт</span><span>ср</span><span>чт</span><span>пт</span><span>сб</span><span>вс</span></div>
+            <div class="cal-grid" id="cal-grid"></div>
+          </div>
         </div>
         <div id="repeat-box" hidden>
           <div class="chips" id="days"></div>
@@ -242,7 +254,10 @@
 
       <p class="form-error" id="form-error" role="alert"></p>
 
-      <button type="button" class="day-delete" id="day-delete-btn" hidden>Удалить этот день</button>
+      <div class="del-sheet" id="del-sheet" hidden>
+        <button type="button" id="day-delete-btn">Удалить только этот день</button>
+        <button type="button" id="all-delete-btn">Удалить все повторы</button>
+      </div>
 
       <div class="actions">
         <button type="button" class="btn danger" id="delete-btn" hidden>Удалить</button>
@@ -361,8 +376,8 @@
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="vendor/supabase.js"></script>
-  <script src="config.js?v=202612080936"></script>
-  <script src="app.js?v=202612080936"></script>
-  <script src="sync.js?v=202612080936"></script>
+  <script src="config.js?v=202612080946"></script>
+  <script src="app.js?v=202612080946"></script>
+  <script src="sync.js?v=202612080946"></script>
 </body>
 </html>

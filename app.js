@@ -753,6 +753,66 @@ function setOnce(on) {
   document.getElementById("days-legend").textContent = on ? "Дата" : "Дни повтора";
 }
 
+// Календарь разовой задачи: своя сетка месяца в стиле приложения, раскрывается по нажатию на дату.
+const OnceCal = {
+  month: null,     // первое число показанного месяца
+  init() {
+    this.btn = document.getElementById("once-date-btn");
+    this.box = document.getElementById("once-cal");
+    this.btn.addEventListener("click", () => this.toggle());
+    document.getElementById("cal-prev").addEventListener("click", () => this.shift(-1));
+    document.getElementById("cal-next").addEventListener("click", () => this.shift(1));
+  },
+  reset() { this.box.hidden = true; this.btn.setAttribute("aria-expanded", "false"); this.label(); },
+  label() {
+    const d = parseDateKey(F.onceDate.value);
+    const human = formatDateHuman(d);
+    const short = d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+    const wd = d.toLocaleDateString("ru-RU", { weekday: "short" });
+    const rel = human === "сегодня" ? "Сегодня" : human === "завтра" ? "Завтра" : wd;
+    this.btn.textContent = `${rel}, ${short}`;
+  },
+  toggle() {
+    const open = this.box.hidden;
+    this.box.hidden = !open;
+    this.btn.setAttribute("aria-expanded", String(open));
+    if (open) {
+      const d = parseDateKey(F.onceDate.value);
+      this.month = new Date(d.getFullYear(), d.getMonth(), 1);
+      this.draw();
+      this.box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  },
+  shift(n) { this.month = new Date(this.month.getFullYear(), this.month.getMonth() + n, 1); this.draw(); },
+  draw() {
+    const today = dateKey(), m = this.month;
+    document.getElementById("cal-title").textContent =
+      m.toLocaleDateString("ru-RU", { month: "long", ...(m.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }).replace(" г.", "");
+    const now = new Date();
+    document.getElementById("cal-prev").disabled = m <= new Date(now.getFullYear(), now.getMonth(), 1);
+    const grid = document.getElementById("cal-grid");
+    grid.replaceChildren();
+    const lead = (m.getDay() + 6) % 7;                         // неделя с понедельника
+    for (let i = 0; i < lead; i++) grid.append(el("span"));
+    const days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+    for (let n = 1; n <= days; n++) {
+      const key = dateKey(new Date(m.getFullYear(), m.getMonth(), n));
+      const b = el("button", "cal-day", String(n));
+      b.type = "button";
+      if (key < today) b.disabled = true;
+      if (key === today) b.classList.add("is-today");
+      if (key === F.onceDate.value) b.classList.add("is-selected");
+      b.addEventListener("click", () => {
+        F.onceDate.value = key;
+        this.label();
+        this.draw();
+        setTimeout(() => { this.box.hidden = true; this.btn.setAttribute("aria-expanded", "false"); }, 180);
+      });
+      grid.append(b);
+    }
+  },
+};
+
 // Сводка свёрнутого «Ещё»: длительность и напоминание.
 function updateMoreSummary() {
   const r = Number(F.remindBefore.value);
@@ -803,6 +863,13 @@ function setupForm() {
     dialog.close();
     deleteDayWithUndo(id, key);
   });
+  document.getElementById("all-delete-btn").addEventListener("click", () => {
+    const id = F.taskId.value;
+    if (!id) return;
+    dialog.close();
+    deleteTaskWithUndo(id);
+  });
+  OnceCal.init();
   document.getElementById("add-btn").addEventListener("click", () => openTaskForm(null));
 }
 
@@ -815,7 +882,7 @@ function openTaskForm(taskId, goalId = null) {
   document.getElementById("form-error").textContent = "";
   document.getElementById("dialog-title").textContent = t ? "Изменить задачу" : "Новая задача";
   document.getElementById("delete-btn").hidden = !t;
-  document.getElementById("day-delete-btn").hidden = true;
+  document.getElementById("del-sheet").hidden = true;
   form._dayKey = null;
 
   F.taskId.value = t ? t.id : "";
@@ -827,6 +894,7 @@ function openTaskForm(taskId, goalId = null) {
   form.querySelectorAll("input[name=day]").forEach(i => { i.checked = days.includes(Number(i.value)); });
   F.onceDate.min = dateKey();
   F.onceDate.value = t && t.once ? t.once : dateKey();
+  OnceCal.reset();
   setOnce(!t || !!t.once);            // новая задача — по умолчанию разовая
   document.getElementById("more-box").open = false;
   updateMoreSummary();
@@ -913,6 +981,13 @@ function onDelete() {
   const id = F.taskId.value;
   const t = id && Store.getTask(id);
   if (!t) return;
+  // Из истории: выбор «только этот день / все повторы».
+  if (form._dayKey) {
+    const sheet = document.getElementById("del-sheet");
+    sheet.hidden = !sheet.hidden;
+    if (!sheet.hidden) sheet.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
   // Удаление в два нажатия вместо системного confirm().
   const btn = document.getElementById("delete-btn");
   if (btn.dataset.armed !== "1") {
@@ -1671,11 +1746,12 @@ function setupDateStrip() {
 
 function openTaskWithComment(taskId, key) {
   openTaskForm(taskId);
-  // Открыли из истории на конкретную дату — можно убрать только этот день.
-  form._dayKey = key;
-  const db = document.getElementById("day-delete-btn");
-  db.hidden = false;
-  db.textContent = `Удалить только ${formatDateHuman(parseDateKey(key))}`;
+  // Открыли из истории на конкретную дату — «Удалить» предложит: только этот день или все повторы.
+  const t = Store.getTask(taskId);
+  if (t && !t.once) {
+    form._dayKey = key;
+    document.getElementById("day-delete-btn").textContent = `Удалить только ${formatDateHuman(parseDateKey(key))}`;
+  }
   if ([...F.commentDate.options].some(op => op.value === key)) {
     F.commentDate.value = key;
     F.commentDate.dispatchEvent(new Event("change"));
@@ -2193,5 +2269,18 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { mi
 
 /* ================= PWA: установка и офлайн ================= */
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(e => console.warn("SW", e)));
+  addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
+      // Проверять новую версию при каждом возвращении в приложение.
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(e => console.warn("SW", e));
+    // Новая версия взяла управление — перезагрузить страницу один раз.
+    // Только если до этого уже была старая версия и не открыта форма (чтобы не потерять ввод).
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloaded || !hadController || document.querySelector("dialog[open]")) return;
+      reloaded = true; location.reload();
+    });
+  });
 }

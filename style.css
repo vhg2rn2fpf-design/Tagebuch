@@ -638,9 +638,10 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 .up-head { margin: 0 4px 8px; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .up-day .task-card { opacity: .92; }
 .once-date {
-  width: 100%; height: 44px; padding: 0 12px; border-radius: 10px;
+  width: 100%; height: 44px; padding: 0 12px; border-radius: 10px; text-align: left; cursor: pointer;
   border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px;
 }
+.once-date[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
 .once-btn { margin-left: auto; }
 
 /* Просмотр выполненной задачи */
@@ -909,7 +910,7 @@ html[data-theme="light"] .toast-action { color: color-mix(in srgb, var(--accent)
 
 
 /* Форма задачи: дата / частота, «Ещё» */
-#once-box { display: flex; gap: 10px; align-items: center; }
+.once-row { display: flex; gap: 10px; align-items: center; }
 #once-box .once-date { flex: 1; min-width: 0; }
 .freq-btn {
   flex: 0 0 auto; height: 44px; padding: 0 14px; border-radius: 10px;
@@ -983,10 +984,45 @@ body.goal-dragging { cursor: grabbing; -webkit-user-select: none; user-select: n
 #sync-back { margin-top: 8px; }
 .sync-col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 
-/* «Удалить этот день» в форме задачи, открытой из истории — тихая ссылка над кнопками. */
-.day-delete {
-  display: block; margin: 4px 0 10px; padding: 6px 0; border: 0; background: none;
-  font: inherit; font-size: 14px; color: var(--danger); cursor: pointer;
+/* Свой календарь для разовой задачи (вместо системного) */
+.cal {
+  margin-top: 10px; padding: 10px 8px 6px; border-radius: 14px;
+  background: var(--bg); border: 1px solid var(--line);
+  animation: cal-in .22s ease-out;
 }
-.day-delete:hover { text-decoration: underline; }
+@keyframes cal-in { from { opacity: 0; transform: translateY(-6px); } }
+.cal-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px; }
+.cal-title { font-weight: 700; font-size: 16px; }
+.cal-title::first-letter { text-transform: uppercase; }
+.cal-nav {
+  width: 36px; height: 36px; border: 0; border-radius: 50%; background: none;
+  color: var(--accent); font-size: 22px; line-height: 1; cursor: pointer;
+}
+.cal-nav:disabled { color: var(--muted); opacity: .4; cursor: default; }
+.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+.cal-week span { font-size: 12px; font-weight: 600; color: var(--muted); padding: 2px 0 6px; }
+.cal-day {
+  justify-self: center; width: 38px; height: 38px; margin: 1px 0; border: 0; border-radius: 50%;
+  background: none; color: var(--text); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; cursor: pointer;
+  transition: background-color .15s, color .15s, transform .1s;
+}
+.cal-day:disabled { color: var(--muted); opacity: .35; cursor: default; }
+.cal-day.is-today { color: var(--accent); font-weight: 700; }
+.cal-day.is-selected { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.cal-day:not(:disabled):not(.is-selected):hover { background: var(--accent-soft); }
+.cal-day:active:not(:disabled) { transform: scale(.9); }
+
+/* Выбор удаления в форме из истории — как меню в iPhone */
+.del-sheet {
+  margin: 0 0 12px; border-radius: 14px; overflow: hidden;
+  border: 1px solid var(--line); background: var(--bg);
+  animation: cal-in .2s ease-out;
+}
+.del-sheet button {
+  display: block; width: 100%; height: 48px; border: 0; background: none;
+  font: inherit; font-size: 16px; color: var(--danger); cursor: pointer;
+}
+.del-sheet button + button { border-top: 1px solid var(--line); }
+.del-sheet button:hover { background: color-mix(in srgb, var(--danger) 8%, transparent); }
 #view-delete { white-space: nowrap; }
+.once-date { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
