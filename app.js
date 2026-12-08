@@ -341,7 +341,7 @@ function taskRow(t, { date, isNext, withSwipe }) {
   meta.append(el("span", null, formatRepeat(t)), el("span", null, formatDuration(t.duration)));
   if (t.remindBefore) meta.append(el("span", null, `🔔 ${t.remindBefore} мин`));
   const goal = t.goalId && Store.getGoal(t.goalId);
-  if (goal) meta.append(el("span", "task-goal", goal.title));
+  if (goal) { const gs = el("span", "task-goal", goal.title); gs.title = goalPath(goal.id); meta.append(gs); }
   body.append(meta);
   {
     const o = Store.findOccurrence(t.id, date);
@@ -732,7 +732,12 @@ function openTaskForm(taskId) {
   // Цели: список появится, когда будут цели (этап 6).
   const goals = Store.data.goals;
   document.getElementById("goal-field").hidden = goals.length === 0;
-  fillSelect(F.goalId, ["", ...goals.map(g => g.id)], id => (id ? Store.getGoal(id).title : "без цели"));
+  const flat = goalsFlat();
+  fillSelect(F.goalId, ["", ...flat.map(o => o.g.id)], id => {
+    if (!id) return "без цели";
+    const o = flat.find(x => x.g.id === id);
+    return `${"\u2003".repeat(o.depth)}${o.g.title}`;
+  });
   F.goalId.value = t && t.goalId ? t.goalId : "";
 
   // Комментарий на любую из ближайших дат задачи (только для уже созданной задачи).
@@ -1341,6 +1346,7 @@ function setupViews() {
       document.querySelectorAll(".tab").forEach(t => t.classList.toggle("is-active", t === tab));
       document.querySelectorAll(".view").forEach(v => { v.hidden = v.id !== `view-${tab.dataset.view}`; });
       if (tab.dataset.view === "history") renderHistory();
+      if (tab.dataset.view === "goals") renderGoals();
       window.scrollTo(0, 0);
     });
   });
@@ -1543,6 +1549,221 @@ function openTaskWithComment(taskId, key) {
 }
 
 
+/* ================= Цели =================
+ * Дерево: у цели есть parentId (null — верхний уровень). Задача может ссылаться на цель (goalId).
+ * Прогресс цели — выполненные из прошедших и сегодняшних выполнений её задач и задач всех подцелей. */
+const collapsedGoals = new Set();
+
+function childGoals(parentId) {
+  return Store.data.goals.filter(g => (g.parentId || null) === parentId);
+}
+
+function goalDescendants(id) {
+  const out = [];
+  const walk = pid => childGoals(pid).forEach(g => { out.push(g.id); walk(g.id); });
+  walk(id);
+  return out;
+}
+
+// Цели в порядке дерева с глубиной — для выпадающих списков.
+function goalsFlat(excludeId) {
+  const skip = excludeId ? new Set([excludeId, ...goalDescendants(excludeId)]) : new Set();
+  const out = [];
+  const walk = (pid, depth) => childGoals(pid).forEach(g => {
+    if (skip.has(g.id)) return;
+    out.push({ g, depth });
+    walk(g.id, depth + 1);
+  });
+  walk(null, 0);
+  return out;
+}
+
+function goalPath(id) {
+  const parts = [];
+  for (let g = Store.getGoal(id); g; g = g.parentId && Store.getGoal(g.parentId)) parts.unshift(g.title);
+  return parts.join(" › ");
+}
+
+function goalProgress(id) {
+  const ids = new Set([id, ...goalDescendants(id)]);
+  const taskIds = new Set(Store.data.tasks.filter(t => ids.has(t.goalId)).map(t => t.id));
+  const today = dateKey();
+  let done = 0, total = 0;
+  for (const o of Store.data.occurrences) {
+    if (!taskIds.has(o.taskId) || o.date > today) continue;
+    if (o.status === "done") { done++; total++; }
+    else if (o.status === "skipped") total++;
+  }
+  return { tasks: taskIds.size, done, total };
+}
+
+function goalRow(g) {
+  const kids = childGoals(g.id);
+  const li = el("li", "goal");
+  li.dataset.id = g.id;
+  const row = el("div", "goal-row");
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+
+  const tog = el("button", "goal-toggle");
+  tog.type = "button";
+  if (kids.length) {
+    const collapsed = collapsedGoals.has(g.id);
+    tog.textContent = "›";
+    tog.classList.toggle("is-open", !collapsed);
+    tog.setAttribute("aria-label", collapsed ? "Развернуть" : "Свернуть");
+    tog.addEventListener("click", e => {
+      e.stopPropagation();
+      collapsed ? collapsedGoals.delete(g.id) : collapsedGoals.add(g.id);
+      renderGoals();
+    });
+  } else {
+    tog.classList.add("is-leaf");
+    tog.tabIndex = -1;
+    tog.setAttribute("aria-hidden", "true");
+  }
+  row.append(tog);
+
+  const body = el("div", "goal-body");
+  body.append(el("p", "goal-title", g.title));
+  const p = goalProgress(g.id);
+  const meta = [];
+  if (kids.length) meta.push(`${kids.length} ${plural(kids.length, "подцель", "подцели", "подцелей")}`);
+  if (p.tasks) meta.push(`${p.tasks} ${plural(p.tasks, "задача", "задачи", "задач")}`);
+  if (p.total) meta.push(`выполнено ${p.done} из ${p.total}`);
+  if (meta.length) body.append(el("p", "goal-meta", meta.join(" · ")));
+  if (g.comment) body.append(el("p", "goal-comment", g.comment));
+  if (p.total) {
+    const bar = el("div", "goal-bar");
+    const fill = el("span");
+    fill.style.width = `${Math.round(p.done / p.total * 100)}%`;
+    bar.append(fill);
+    body.append(bar);
+  }
+  row.append(body);
+  if (p.total) row.append(el("span", "goal-pct", `${Math.round(p.done / p.total * 100)}%`));
+
+  const add = el("button", "goal-add-sub", "+");
+  add.type = "button";
+  add.title = "Добавить подцель";
+  add.setAttribute("aria-label", `Добавить подцель в «${g.title}»`);
+  add.addEventListener("click", e => { e.stopPropagation(); GoalDialog.open(null, g.id); });
+  row.append(add);
+
+  row.addEventListener("click", () => GoalDialog.open(g.id));
+  row.addEventListener("keydown", e => { if (e.key === "Enter") GoalDialog.open(g.id); });
+  li.append(row);
+
+  if (kids.length && !collapsedGoals.has(g.id)) {
+    const ul = el("ul", "goal-tree");
+    ul.append(...kids.map(goalRow));
+    li.append(ul);
+  }
+  return li;
+}
+
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+function renderGoals() {
+  const tree = document.getElementById("goal-tree");
+  const roots = childGoals(null);
+  tree.replaceChildren(...roots.map(goalRow));
+  if (!roots.length) {
+    const empty = el("li", "empty");
+    empty.append(el("p", null, "Целей пока нет. Цель — то, к чему ведут задачи: «Здоровье», «Немецкий B1»."));
+    const b = el("button", "link-btn", "Добавить первую цель");
+    b.type = "button";
+    b.addEventListener("click", () => GoalDialog.open(null, null));
+    empty.append(b);
+    tree.append(empty);
+  }
+}
+
+const GoalDialog = {
+  setup() {
+    this.dlg = document.getElementById("goal-dialog");
+    this.form = document.getElementById("goal-form");
+    this.f = this.form.elements;
+    document.getElementById("goal-add").addEventListener("click", () => this.open(null, null));
+    document.getElementById("goal-cancel").addEventListener("click", () => this.dlg.close());
+    document.getElementById("goal-delete").addEventListener("click", () => this.remove());
+    this.form.addEventListener("submit", e => { e.preventDefault(); this.save(); });
+  },
+
+  open(id, parentId = null) {
+    const g = id ? Store.getGoal(id) : null;
+    this.form.reset();
+    document.getElementById("goal-error").textContent = "";
+    document.getElementById("goal-dialog-title").textContent = g ? "Цель" : parentId ? "Новая подцель" : "Новая цель";
+    document.getElementById("goal-delete").hidden = !g;
+    this.f.goalId.value = g ? g.id : "";
+    this.f.title.value = g ? g.title : "";
+    this.f.comment.value = g ? g.comment || "" : "";
+    const opts = goalsFlat(g && g.id);
+    fillSelect(this.f.parentId, ["", ...opts.map(o => o.g.id)], v => {
+      if (!v) return "— верхний уровень —";
+      const o = opts.find(x => x.g.id === v);
+      return `${" ".repeat(o.depth)}${o.g.title}`;
+    });
+    this.f.parentId.value = g ? g.parentId || "" : parentId || "";
+
+    // Задачи, привязанные к цели (только у существующей).
+    const box = document.getElementById("goal-linked");
+    box.replaceChildren();
+    const linked = g ? Store.data.tasks.filter(t => t.goalId === g.id) : [];
+    box.hidden = !linked.length;
+    if (linked.length) {
+      box.append(el("span", "view-label", "Задачи этой цели"));
+      const ul = el("ul");
+      for (const t of linked) ul.append(el("li", null, `${t.title} · ${formatRepeat(t)}, ${t.startTime}`));
+      box.append(ul);
+    }
+    this.dlg.showModal();
+    document.getElementById("goal-dialog-title").focus({ preventScroll: true });
+  },
+
+  save() {
+    const title = this.f.title.value.trim();
+    if (!title) { document.getElementById("goal-error").textContent = "Введите название цели."; this.f.title.focus(); return; }
+    const id = this.f.goalId.value;
+    const parentId = this.f.parentId.value || null;
+    if (id) Object.assign(Store.getGoal(id), { title, parentId, comment: this.f.comment.value.trim() });
+    else Store.data.goals.push({ id: uid(), title, parentId, comment: this.f.comment.value.trim() });
+    if (parentId) collapsedGoals.delete(parentId);
+    Store.save();
+    this.dlg.close();
+    renderGoals();
+    render();
+  },
+
+  // Удаление: подцели поднимаются на уровень выше, задачи переходят к родителю. Можно отменить.
+  remove() {
+    const id = this.f.goalId.value;
+    const g = Store.getGoal(id);
+    if (!g) return;
+    const snapshot = { goals: Store.data.goals.map(x => ({ ...x })), tasks: Store.data.tasks.map(t => ({ ...t })) };
+    for (const c of Store.data.goals) if (c.parentId === id) c.parentId = g.parentId || null;
+    for (const t of Store.data.tasks) if (t.goalId === id) t.goalId = g.parentId || null;
+    Store.data.goals = Store.data.goals.filter(x => x.id !== id);
+    Store.save();
+    this.dlg.close();
+    renderGoals();
+    render();
+    toast(`Цель «${g.title}» удалена.`, "Отменить", () => {
+      Store.data.goals = snapshot.goals;
+      Store.data.tasks = snapshot.tasks;
+      Store.save();
+      renderGoals();
+      render();
+    });
+  },
+};
+
 /* ================= Факт дня =================
  * При каждом открытии приложения — новый короткий факт (не тот, что был в прошлый раз).
  * Первый раз вместо факта — подсказка про свайпы. */
@@ -1634,6 +1855,7 @@ closePastDays();
 setupForm();
 TimePicker.setup();
 FinishDialog.setup();
+GoalDialog.setup();
 setupDateStrip();
 render();
 checkReminders();

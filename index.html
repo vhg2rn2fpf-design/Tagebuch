@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612080509">
+  <link rel="stylesheet" href="style.css?v=202612080516">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -33,7 +33,7 @@
       <button class="tab" data-view="history">
         <span class="tab-icon" aria-hidden="true">◷</span><span>История</span>
       </button>
-      <button class="tab" data-view="goals" disabled title="Этап 6">
+      <button class="tab" data-view="goals">
         <span class="tab-icon" aria-hidden="true">◎</span><span>Цели</span>
       </button>
       <button class="tab" data-view="settings">
@@ -75,6 +75,14 @@
         <summary>Позже <span class="count" id="other-count"></span></summary>
         <ul class="task-list" id="other-list"></ul>
       </details>
+     </section>
+
+     <section class="view" id="view-goals" hidden>
+      <header class="page-head">
+        <div><h1>Цели</h1></div>
+        <button type="button" class="btn primary small" id="goal-add">+ Цель</button>
+      </header>
+      <ul class="goal-tree" id="goal-tree"></ul>
      </section>
 
      <section class="view" id="view-history" hidden>
@@ -248,6 +256,33 @@
     </form>
   </dialog>
 
+  <dialog class="sheet" id="goal-dialog" aria-labelledby="goal-dialog-title">
+    <form id="goal-form" method="dialog" novalidate>
+      <h2 id="goal-dialog-title" tabindex="-1">Новая цель</h2>
+      <input type="hidden" name="goalId">
+      <label class="field">
+        <span>Название</span>
+        <input name="title" type="text" maxlength="120" autocomplete="off" placeholder="Например, выучить немецкий до B1">
+      </label>
+      <label class="field">
+        <span>Внутри цели</span>
+        <select name="parentId"></select>
+      </label>
+      <label class="field">
+        <span>Комментарий</span>
+        <textarea name="comment" rows="3" maxlength="2000" placeholder="Зачем эта цель, как понять, что достигнута"></textarea>
+      </label>
+      <div class="goal-linked" id="goal-linked" hidden></div>
+      <p class="form-error" id="goal-error" role="alert"></p>
+      <div class="actions">
+        <button type="button" class="btn danger" id="goal-delete" hidden>Удалить</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="goal-cancel">Отмена</button>
+        <button type="submit" class="btn primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="sheet" id="view-dialog" aria-labelledby="view-title">
     <form method="dialog">
       <h2 id="view-title" tabindex="-1">Задача</h2>
@@ -263,6 +298,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612080509"></script>
+  <script src="app.js?v=202612080516"></script>
 </body>
 </html>
