@@ -617,7 +617,22 @@ document.addEventListener("pointerdown", e => {
 function runSwipeAction(li, kind) {
   const id = li.dataset.id;
   if (openRow === li) openRow = null;
-  if (kind === "start") startTask(id, li);
+  if (kind === "start") {
+    // Сначала карточка плавно возвращается на место, потом — переход в «идёт» и таймер.
+    if (prefersReducedMotion()) return startTask(id, li);
+    closeSwipe(li);
+    const card = li.querySelector(".task-card");
+    let ran = false;
+    const go = () => { if (!ran) { ran = true; startTask(id, li); } };
+    // Ждём, пока карточка реально встанет на место (transitionend может прийти от прошлого открытия).
+    const t0 = performance.now();
+    const wait = () => {
+      if (ran) return;
+      const dx = card.getBoundingClientRect().left - li.getBoundingClientRect().left;
+      if (Math.abs(dx) < .5 || performance.now() - t0 > 700) go(); else requestAnimationFrame(wait);
+    };
+    requestAnimationFrame(wait);
+  }
   else if (kind === "finish") { closeSwipe(li); finishTask(id); }   // карточка уезжает на место, пока открывается окно вывода
   else if (kind === "undo") undoTask(id);
   else if (kind === "delete") deleteDayWithUndo(id, li.dataset.date);
