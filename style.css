@@ -1135,8 +1135,7 @@ html[data-style="rude"] .task.is-next .task-card { border-color: var(--text); bo
 html[data-style="rude"] .add-btn { border-style: solid; border-width: 1px; }
 html[data-style="rude"] .hint { background: var(--surface); border: 1px solid var(--card-border); }
 /* Оттенок «Rude» в выборе фона: строгие углы у превью, 5 светлых / 4 тёмных */
-#light-shades { grid-template-columns: repeat(5, 1fr); gap: 8px; }
-#dark-shades { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+
 .swatch.is-strict .swatch-preview, .swatch.is-strict .swatch-card { border-radius: 3px; }
 .swatch.is-strict .swatch-name { font-weight: 700; letter-spacing: .02em; }
 .accents.is-locked { opacity: .35; pointer-events: none; }
@@ -1146,8 +1145,28 @@ html[data-style="rude"] .hint { background: var(--surface); border: 1px solid va
 .stack-layer .task { list-style: none; }
 .day-stack.is-assembling { visibility: hidden; }
 .day-stack::before, .day-stack::after { transition: opacity .2s ease-out; }
-#light-shades { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-#dark-shades { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#light-shades { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#dark-shades { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* «Режим» — 4 положения */
+#mode-control { grid-template-columns: repeat(4, 1fr); }
+#mode-control .seg-thumb { width: calc((100% - 6px) / 4); }
 .swatch { min-width: 0; }
 .swatch-name { max-width: 100%; text-align: center; font-size: 11.5px; line-height: 1.25; overflow-wrap: anywhere; hyphens: auto; }
 .up-head { transition: color .35s, font-size .35s; }
+
+/* ----- Rude: везде контраст — тёмное на светлом и светлое на тёмном ----- */
+html[data-style="rude"] .segmented { background: var(--accent-soft); border: 1px solid var(--card-border); }
+html[data-style="rude"] .seg-thumb { background: var(--accent); box-shadow: none; }
+html[data-style="rude"] .segmented button { color: var(--text); }
+html[data-style="rude"] .segmented button[aria-checked="true"] { color: var(--on-accent); }
+html[data-style="rude"] .switch { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--muted); }
+html[data-style="rude"] .switch::after { background: var(--text); box-shadow: none; }
+html[data-style="rude"] .switch:checked { background: var(--accent); box-shadow: none; }
+html[data-style="rude"] .switch:checked::after { background: var(--bg); }
+html[data-style="rude"] .toast { background: var(--text); color: var(--bg); }
+html[data-style="rude"] .toast-action { color: var(--bg); text-decoration: underline; text-underline-offset: 3px; }
+html[data-style="rude"] .ds-arrow:disabled { color: var(--muted); opacity: .45; }
+html[data-style="rude"] .task.is-running .task-card { background: var(--surface); border-color: var(--text); border-width: 1.5px; }
+html[data-style="rude"] .task-goal { background: none; border: 1px solid var(--card-border); color: var(--text); }
+html[data-style="rude"] :is(.swipe-action.start, .swipe-action.finish) { background: var(--accent); color: var(--on-accent); }
+html[data-style="rude"] :is(.swipe-action.start, .swipe-action.finish) button { color: var(--on-accent); }

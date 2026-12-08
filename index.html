@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612081116">
+  <link rel="stylesheet" href="style.css?v=202612081125">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -113,20 +113,21 @@
             <button type="button" role="radio" data-mode="auto">Авто</button>
             <button type="button" role="radio" data-mode="light">Светлый</button>
             <button type="button" role="radio" data-mode="dark">Тёмный</button>
+            <button type="button" role="radio" data-mode="rude">Rude</button>
           </div>
+          <span class="setting-hint" id="mode-hint"></span>
         </div>
-        <div class="setting">
+        <div class="setting color-only">
           <span class="setting-label">Светлый фон</span>
           <div class="swatches" id="light-shades" role="radiogroup" aria-label="Светлый фон"></div>
         </div>
-        <div class="setting">
+        <div class="setting color-only">
           <span class="setting-label">Тёмный фон</span>
           <div class="swatches" id="dark-shades" role="radiogroup" aria-label="Тёмный фон"></div>
         </div>
         <div class="setting color-only">
           <span class="setting-label">Цвет акцентов</span>
           <div class="accents" id="accents" role="radiogroup" aria-label="Цвет акцентов"></div>
-          <span class="setting-hint" id="accent-hint"></span>
         </div>
         <div class="setting">
           <span class="setting-label">Анимации</span>
@@ -377,8 +378,8 @@
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="vendor/supabase.js"></script>
-  <script src="config.js?v=202612081116"></script>
-  <script src="app.js?v=202612081116"></script>
-  <script src="sync.js?v=202612081116"></script>
+  <script src="config.js?v=202612081125"></script>
+  <script src="app.js?v=202612081125"></script>
+  <script src="sync.js?v=202612081125"></script>
 </body>
 </html>

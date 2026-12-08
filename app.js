@@ -1750,13 +1750,11 @@ const LIGHT_SHADES = [
   { id: "gray",   name: "Серый",        bg: "#e4e4e8", card: "#f4f4f6" },
   { id: "pastel", name: "Пастельный",   bg: "pastel",  card: "#ffffff" },
   { id: "white",  name: "Белый",        bg: "#ffffff", card: "#ffffff" },
-  { id: "rude",   name: "Rude",         bg: "#ffffff", card: "#ffffff", accent: "#0a0a0a", strict: true },
 ];
 const DARK_SHADES = [
   { id: "gray",  name: "Серый",        bg: "#2c2c30", card: "#3a3a3f" },
   { id: "dark",  name: "Тёмно-серый",  bg: "#1c1c1e", card: "#2a2a2d" },
   { id: "black", name: "Чёрный",       bg: "#000000", card: "#141416" },
-  { id: "rude",  name: "Rude",         bg: "#000000", card: "#0a0a0a", accent: "#f5f5f5", strict: true },
 ];
 const ACCENTS = [
   ["Синий", "#2f6fed"], ["Фиолетовый", "#7b5cf0"], ["Розовый", "#e0529c"],
@@ -1772,19 +1770,24 @@ const Settings = {
   load() {
     try { this.data = { ...this.defaults, ...JSON.parse(localStorage.getItem(this.KEY) || "{}") }; }
     catch (e) { this.data = { ...this.defaults }; }
-    // Миграция: тема «Valise» (отдельный переключатель) → оттенок «Rude» в светлом и тёмном фоне.
-    if ("style" in this.data) {
-      if (this.data.style === "valise") { this.data.lightShade = "rude"; this.data.darkShade = "rude"; }
-      delete this.data.style;
-      this.save();
+    // Миграция: «Valise» / оттенок «Rude» → режим «Rude» (Авто · Светлый · Тёмный · Rude).
+    let mig = false;
+    if ("style" in this.data) { if (this.data.style === "valise") this.data.mode = "rude"; delete this.data.style; mig = true; }
+    if (this.data.lightShade === "rude" || this.data.darkShade === "rude") {
+      this.data.mode = "rude";
+      if (this.data.lightShade === "rude") this.data.lightShade = this.defaults.lightShade;
+      if (this.data.darkShade === "rude") this.data.darkShade = this.defaults.darkShade;
+      mig = true;
     }
+    if (mig) this.save();
   },
   save() { localStorage.setItem(this.KEY, JSON.stringify(this.data)); },
   set(patch) { Object.assign(this.data, patch); this.save(); this.apply(); this.renderControls(); },
 
   isDark() {
     const m = this.data.mode;
-    return m === "dark" || (m === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    // Rude: белая или чёрная — по системе, как «Авто».
+    return m === "dark" || ((m === "auto" || m === "rude") && matchMedia("(prefers-color-scheme: dark)").matches);
   },
 
   apply() {
@@ -1793,7 +1796,7 @@ const Settings = {
     h.dataset.theme = dark ? "dark" : "light";
     h.dataset.shade = dark ? this.data.darkShade : this.data.lightShade;
     // Оттенок «Rude»: строгий стиль, белый фон + чёрный акцент (в тёмном — чёрный фон + белый акцент).
-    const rude = (dark ? this.data.darkShade : this.data.lightShade) === "rude";
+    const rude = this.data.mode === "rude";
     h.dataset.style = rude ? "rude" : "default";
     const accent = rude ? (dark ? "#f5f5f5" : "#0a0a0a") : this.data.accent;
     h.style.setProperty("--accent", accent);
@@ -1880,9 +1883,9 @@ const Settings = {
     const modes = [...document.querySelectorAll("#mode-control [data-mode]")];
     modes.forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === d.mode)));
     document.querySelector("#mode-control .seg-thumb").style.setProperty("--i", modes.findIndex(b => b.dataset.mode === d.mode));
-    const rudeNow = (this.isDark() ? d.darkShade : d.lightShade) === "rude";
-    document.getElementById("accents").classList.toggle("is-locked", rudeNow);
-    document.getElementById("accent-hint").textContent = rudeNow ? "В оформлении Rude акцент всегда чёрный (в тёмном режиме — белый)." : "";
+    const rudeNow = d.mode === "rude";
+    document.querySelectorAll(".setting.color-only").forEach(x => { x.hidden = rudeNow; });
+    document.getElementById("mode-hint").textContent = rudeNow ? "Контрастная тема: днём белая с чёрным, ночью чёрная с белым — по системе. Фон и акцент задаёт тема." : "";
     const motions = [...document.querySelectorAll("#motion-control [data-motion]")];
     motions.forEach(b => b.setAttribute("aria-checked", String(b.dataset.motion === d.motion)));
     document.querySelector("#motion-control .seg-thumb").style.setProperty("--i", motions.findIndex(b => b.dataset.motion === d.motion));
