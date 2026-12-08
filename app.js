@@ -1272,7 +1272,9 @@ function undoTask(taskId) {
   if (path) path.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: 20 }], { duration: d * .6, easing: "ease-in", fill: "forwards" });
   if (status) status.animate([{ transform: "scale(1)" }, { transform: "scale(.7)", backgroundColor: "transparent", borderColor: "var(--line)" }, { transform: "scale(1)", backgroundColor: "transparent", borderColor: "var(--line)" }],
     { duration: d, delay: d * .3, easing: "ease-in-out", fill: "forwards" });
-  card.animate([{ opacity: .7 }, { opacity: 1 }], { duration: d, delay: d * .3, fill: "forwards" }).onfinish = after;
+  let n = 0;
+  [...card.children].forEach(x => { n++; x.animate([{ opacity: .7 }, { opacity: 1 }], { duration: d, delay: d * .3, fill: "forwards" }).onfinish = () => { if (--n === 0) after(); }; });
+  if (!n) after();
 }
 
 // «Завершить»: сначала обязательный вывод, потом (если пусто) комментарий на следующую дату.
@@ -1344,110 +1346,126 @@ const DayStack = {
     return li;
   },
 
-  // FLIP для всего, что ниже списка: кнопка «Новая задача» и завтрашний день плавно переезжают.
-  flipBelow(change) {
-    const els = [document.getElementById("add-btn"), ...document.querySelectorAll("#upcoming .up-day")];
-    const before = els.map(e => e.getBoundingClientRect().top);
-    change();
-    if (prefersReducedMotion()) return;
-    const r = animRate();
+  // Общие параметры движения: одно движение, быстрый старт и мягкая остановка (как в iOS).
+  DUR: 460,
+  EASE: "cubic-bezier(.32, .72, 0, 1)",
+
+  // То, что ниже списка (кнопка «Новая задача», завтра, вчера), едет одновременно со стопкой.
+  belowEls() { return [document.getElementById("add-btn"), ...document.querySelectorAll("#upcoming .up-day")]; },
+  flipFrom(els, before, dur) {
     els.forEach((e, i) => {
       const dy = before[i] - e.getBoundingClientRect().top;
-      if (Math.abs(dy) > 1) e.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: "none" }],
-        { duration: 520 / r, easing: "cubic-bezier(.16, 1, .3, 1)" });
+      if (Math.abs(dy) > .5) e.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: "translate3d(0,0,0)" }],
+        { duration: dur, easing: this.EASE });
     });
   },
 
+  // Слой поверх экрана с копиями карточек: двигаем копии, а сам список уже в конечном виде — одна перестройка, без рывков.
+  overlay() {
+    const view = document.getElementById("view-tasks");
+    const layer = el("div", "stack-layer");
+    view.append(layer);
+    return layer;
+  },
+  cloneAt(layer, row, z) {
+    const vr = document.getElementById("view-tasks").getBoundingClientRect();
+    const rr = row.getBoundingClientRect();
+    const c = row.cloneNode(true);
+    c.classList.remove("anim-done", "anim-start", "is-open");
+    c.removeAttribute("data-swipe");
+    c.querySelectorAll(".swipe-action").forEach(x => x.remove());
+    const card = c.querySelector(".task-card");
+    if (card) { card.style.transform = ""; card.style.opacity = "1"; card.style.animation = "none"; }
+    c.querySelectorAll("*").forEach(x => { x.style.animation = "none"; });
+    Object.assign(c.style, { position: "absolute", left: (rr.left - vr.left) + "px", top: (rr.top - vr.top) + "px",
+      width: rr.width + "px", height: rr.height + "px", zIndex: String(z), margin: "0", willChange: "transform, opacity" });
+    layer.append(c);
+    return { c, rr };
+  },
+
+  // Свернуть в стопку. finale = true — после сборки гаснет текст, проявляется «День завершён», мерцает звезда.
+  collapse(finale = false) {
+    const list = document.getElementById("task-list");
+    const rows = [...list.querySelectorAll(":scope > .task")];
+    this.holdOpen = false;
+    this.save({ expanded: false });
+    if (prefersReducedMotion() || !rows.length) { render(); return; }
+    const r = animRate(), dur = this.DUR / r;
+    const layer = this.overlay();
+    const clones = rows.map((row, i) => this.cloneAt(layer, row, rows.length - i));
+    const below = this.belowEls(), before = below.map(e => e.getBoundingClientRect().top);
+    render();                                              // конечный вид: стопка
+    const stack = list.querySelector(".day-stack");
+    const card = stack.querySelector(".day-stack-card");
+    const body = stack.querySelector(".day-stack-body"), chev = stack.querySelector(".day-stack-chev"), star = stack.querySelector(".day-stack-star");
+    stack.classList.add("is-assembling");                  // пока едут копии — стопка невидима
+    this.flipFrom(below, before, dur);
+    const sr = card.getBoundingClientRect();
+    let left = clones.length;
+    clones.forEach(({ c, rr }, i) => {
+      const k = Math.min(i, 2);
+      // Верх первой карточки — к верху стопки; нижние уходят под неё, выглядывая краями 6/12 px (как у готовой стопки).
+      const ty = i === 0 ? sr.top - rr.top : (sr.bottom + k * 6) - rr.bottom;
+      const sx = k ? (rr.width - 24 * k) / rr.width : 1;
+      const a = c.animate([{ transform: "translate3d(0,0,0)", opacity: 1 },
+        { transform: `translate3d(0,${ty}px,0) scaleX(${sx})`, opacity: 1 }],
+        { duration: dur, easing: this.EASE, fill: "forwards" });
+      a.onfinish = () => { if (--left === 0) arrived(); };
+      // У нижних карточек текст гаснет по пути — под верхней видны только края.
+      if (i > 0) c.querySelectorAll(".task-card > *").forEach(x => x.animate([{ opacity: 1 }, { opacity: 0 }],
+        { duration: dur * .45, easing: "ease-out", fill: "forwards" }));
+    });
+    const arrived = () => {
+      // Копии на месте — показываем стопку под ними и плавно убираем копии.
+      stack.classList.remove("is-assembling");
+      if (finale) { body.style.opacity = "0"; chev.style.opacity = "0"; star.style.opacity = "0"; }
+      const fade = finale ? 280 / r : 180 / r;
+      // Нижние копии совпадают с краями стопки — убираем сразу; у верхней сначала гаснет текст, потом сама карточка.
+      clones.slice(1).forEach(({ c }) => c.remove());
+      const top = clones[0].c;
+      top.querySelectorAll(".task-card > *").forEach(x => x.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fade, easing: "ease-in", fill: "forwards" }));
+      top.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140 / r, delay: fade, fill: "forwards" });
+      setTimeout(() => layer.remove(), fade + 160 / r);
+      if (!finale) return;
+      body.style.opacity = chev.style.opacity = star.style.opacity = "";
+      body.animate([{ opacity: 0, transform: "translate3d(0,3px,0)" }, { opacity: 1, transform: "none" }],
+        { duration: 420 / r, delay: fade, easing: "ease-out", fill: "backwards" });
+      chev.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 / r, delay: fade + 200 / r, fill: "backwards" });
+      // Звезда — мерцанием слева от слов.
+      star.animate([
+        { opacity: 0, transform: "scale(.6)" },
+        { opacity: 1, transform: "scale(1.1)", offset: .25 },
+        { opacity: .3, transform: "scale(.95)", offset: .45 },
+        { opacity: 1, transform: "scale(1.05)", offset: .65 },
+        { opacity: .6, transform: "scale(1)", offset: .8 },
+        { opacity: 1, transform: "scale(1)" },
+      ], { duration: 1000 / r, delay: fade + 380 / r, easing: "ease-in-out", fill: "backwards" });
+    };
+  },
+
+  // Раскрыть: карточки выезжают из стопки на свои места, всё ниже едет вместе с ними.
   expand() {
     this.save({ expanded: true });
     const list = document.getElementById("task-list");
-    const stackTop = list.getBoundingClientRect().top;
-    this.flipBelow(() => render());
-    if (prefersReducedMotion()) return;
-    const r = animRate();
-    [...list.children].forEach((row, i) => {
-      const dy = stackTop - row.getBoundingClientRect().top;
-      row.animate([
-        { transform: `translate3d(0,${dy}px,0) scale(${1 - Math.min(i, 3) * 0.03})`, opacity: i ? 0 : 1 },
-        { transform: "none", opacity: 1 },
-      ], { duration: 480 / r, delay: Math.min(i, 8) * 25 / r, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" });
-    });
-  },
-
-  // Карточки поднимаются и складываются ЗА верхнюю (нижние — под ней, со сдвигом краёв, как колода).
-  // finale = true: потом гаснет текст верхней карточки, проявляется «День завершён», и мерцанием — звезда.
-  collapse(finale = false) {
-    const list = document.getElementById("task-list");
-    const rows = [...list.children].filter(x => x.classList.contains("task"));
-    const bar = list.querySelector(".day-stack-bar");
-    const finish = () => {
-      this.holdOpen = false;
-      this.save({ expanded: false });
-      const firstH = rows[0] ? rows[0].offsetHeight : 0;
-      this.flipBelow(() => render());
-      const stack = list.querySelector(".day-stack");
-      if (!stack || prefersReducedMotion()) return;
-      const r = animRate();
-      const card = stack.querySelector(".day-stack-card");
-      // Высота верхней карточки плавно переходит в высоту стопки.
-      if (firstH) card.animate([{ height: firstH + "px" }, { height: card.offsetHeight + "px" }], { duration: 320 / r, easing: "cubic-bezier(.16, 1, .3, 1)" });
-      if (!finale) return;
-      const body = stack.querySelector(".day-stack-body"), chev = stack.querySelector(".day-stack-chev"), star = stack.querySelector(".day-stack-star");
-      body.animate([{ opacity: 0, transform: "translate3d(0,4px,0)" }, { opacity: 1, transform: "none" }],
-        { duration: 520 / r, delay: 120 / r, easing: "ease-out", fill: "backwards" });
-      chev.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 / r, delay: 400 / r, fill: "backwards" });
-      // Звезда — мерцанием: вспыхивает, гаснет, снова вспыхивает и остаётся.
-      star.animate([
-        { opacity: 0, transform: "scale(.5) rotate(-30deg)" },
-        { opacity: 1, transform: "scale(1.15) rotate(0deg)", offset: .25 },
-        { opacity: .25, transform: "scale(.9)", offset: .45 },
-        { opacity: 1, transform: "scale(1.08)", offset: .65 },
-        { opacity: .55, transform: "scale(.97)", offset: .8 },
-        { opacity: 1, transform: "scale(1)" },
-      ], { duration: 1100 / r, delay: 650 / r, easing: "ease-in-out", fill: "backwards" });
-      const glow = el("span", "star-glow");
-      star.append(glow);
-      glow.animate([{ opacity: 0, transform: "scale(.4)" }, { opacity: .55, transform: "scale(1.6)", offset: .35 }, { opacity: 0, transform: "scale(2.2)" }],
-        { duration: 900 / r, delay: 700 / r, easing: "ease-out", fill: "both" }).onfinish = () => glow.remove();
-    };
-    if (prefersReducedMotion() || !rows.length) return finish();
-    const r = animRate();
-    if (bar) bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 / r, fill: "forwards" });
-    // Все карточки поднимаются одновременно, одним движением и без масштабирования — ровно.
-    // Верхняя — сверху (z-index), две следующие встают под неё с выглядывающими краями 6/12 px, остальные — прямо за ней.
-    const top = rows[0].getBoundingClientRect().top, h0 = rows[0].offsetHeight;
-    const dur = 520 / r, ease = "cubic-bezier(.45, 0, .2, 1)";
-    rows.forEach((row, i) => {
-      row.style.position = "relative";
-      row.style.zIndex = String(rows.length - i);
-      row.style.willChange = "transform";
-      const card = row.querySelector(".task-card");
-      row.classList.remove("anim-done");
-      card.getAnimations().forEach(a => a.cancel());
-      card.style.opacity = "1";                          // не просвечивать друг через друга
-      if (i > 0) [...card.children].forEach(c => { c.style.transition = `opacity ${220 / r}ms ease-out`; c.style.opacity = "0"; });
-    });
-    rows[0].querySelector(".task-card").style.boxShadow = "0 1px 0 rgb(0 0 0 / .02)";
-    let left = rows.length;
-    const done = () => {
-      if (--left) return;
-      if (!finale) return finish();
-      // Сложились — текст верхней карточки гаснет одним движением, потом её сменяет стопка.
-      const content = rows[0].querySelector(".task-card");
-      const kids = [...content.children];
-      kids.forEach(c => { c.style.transition = `opacity ${240 / r}ms ease-in`; c.style.opacity = "0"; });
-      setTimeout(finish, 260 / r);
-    };
-    const W = rows[0].offsetWidth;
+    if (prefersReducedMotion()) { render(); return; }
+    const r = animRate(), dur = this.DUR / r;
+    const sr = list.querySelector(".day-stack-card").getBoundingClientRect();
+    const below = this.belowEls(), before = below.map(e => e.getBoundingClientRect().top);
+    render();
+    this.flipFrom(below, before, dur);
+    const rows = [...list.querySelectorAll(":scope > .task")];
     rows.forEach((row, i) => {
       const k = Math.min(i, 2);
-      const dy = top - row.getBoundingClientRect().top + (h0 - row.offsetHeight) + k * 6;
-      // Края — точно как у готовой стопки (уже на 24/48 px и прозрачнее), чтобы подмена была незаметной.
-      const sx = k ? (W - 24 * k) / W : 1;
-      row.animate([{ transform: "translate3d(0,0,0)", opacity: 1 }, { transform: `translate3d(0,${dy}px,0) scaleX(${sx})`, opacity: k === 1 ? .75 : k === 2 ? .45 : 1 }],
-        { duration: dur, easing: ease, fill: "forwards" }).onfinish = done;
-      if (i > 2) row.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur * .6, delay: dur * .4, fill: "forwards" });
+      const rr = row.getBoundingClientRect();
+      const ty = i === 0 ? sr.top - rr.top : (sr.bottom + k * 6) - rr.bottom;
+      row.style.position = "relative";
+      row.style.zIndex = String(rows.length - i);
+      row.animate([{ transform: `translate3d(0,${ty}px,0) scaleX(${k ? (rr.width - 24 * k) / rr.width : 1})`, opacity: 1 },
+        { transform: "translate3d(0,0,0)", opacity: 1 }],
+        { duration: dur, easing: this.EASE }).onfinish = () => { row.style.zIndex = ""; };
     });
+    const bar = list.querySelector(".day-stack-bar");
+    if (bar) bar.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur, easing: "ease-out" });
   },
 
   // Последняя задача выполнена: дождаться анимации галочки, потом сложить в стопку.

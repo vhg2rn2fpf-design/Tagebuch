@@ -253,7 +253,8 @@ button { font: inherit; color: inherit; }
 .timer-sub { display: block; font-size: 12px; color: var(--muted); font-weight: 500; margin-top: 1px; }
 
 /* Выполнена — приглушена и зачёркнута */
-.task.is-done .task-card { opacity: .7; }
+/* Приглушаем содержимое, а не саму карточку: фон остаётся плотным, карточки не просвечивают друг через друга */
+.task.is-done .task-card > * { opacity: .7; }
 .task.is-done .status { background: var(--done); border-color: var(--done); }
 .task.is-done .status path { stroke-dashoffset: 0; }
 .task.is-done .task-title span {
@@ -823,7 +824,8 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 @keyframes dim       { from { opacity: 1; } to { opacity: .7; } }
 
 @keyframes untint { from { background-color: var(--accent-soft); border-color: var(--accent); } }
-.task.anim-done .task-card { animation: untint .6s ease-out, dim .7s .4s ease-in-out both; }
+.task.anim-done .task-card { animation: untint .6s ease-out; }
+.task.anim-done :is(.task-body, .task-side) { animation: dim .7s .4s ease-in-out both; }
 .task.anim-done .status { animation: status-pop .45s cubic-bezier(.3, 1.5, .5, 1) both; }
 .task.anim-done .status path { animation: draw .3s .3s ease-out both; }
 .task.anim-done .status::after {
@@ -1135,3 +1137,9 @@ html[data-style="valise"] .hint { background: var(--surface); border: 1px solid 
 /* Переключатель темы — на два положения */
 #style-control { grid-template-columns: repeat(2, 1fr); }
 #style-control .seg-thumb { width: calc((100% - 6px) / 2); }
+
+/* Сборка стопки: копии карточек едут в отдельном слое */
+.stack-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.stack-layer .task { list-style: none; }
+.day-stack.is-assembling { visibility: hidden; }
+.day-stack::before, .day-stack::after { transition: opacity .2s ease-out; }
