@@ -414,7 +414,7 @@ const ACTION_LOOK = {
   start:  ["▶", "Начать"],
   finish: ["✓", "Завершить"],
   undo:   ["↺", "Вернуть"],
-  delete: ["🗑", "Удалить"],
+  delete: ["", "Удалить"],
 };
 const SWIPE_OPEN = 104;          // ширина открытой кнопки
 const EASE = "transform .34s cubic-bezier(.22, .9, .3, 1)";
@@ -1671,7 +1671,8 @@ function goalRow(g) {
   add.addEventListener("click", e => { e.stopPropagation(); GoalDialog.open(null, g.id); });
   row.append(add);
 
-  row.addEventListener("click", () => GoalDialog.open(g.id));
+  row.addEventListener("click", () => { if (!GoalDrag.justDropped) GoalDialog.open(g.id); });
+  GoalDrag.attach(row, g.id);
   row.addEventListener("keydown", e => { if (e.key === "Enter") GoalDialog.open(g.id); });
   li.append(row);
 
@@ -1692,6 +1693,7 @@ function plural(n, one, few, many) {
 
 function renderGoals() {
   const tree = document.getElementById("goal-tree");
+  document.getElementById("goal-hint").hidden = Store.data.goals.length < 2;
   const roots = childGoals(null);
   tree.replaceChildren(...roots.map(goalRow));
   if (!roots.length) {
@@ -1704,6 +1706,128 @@ function renderGoals() {
     tree.append(empty);
   }
 }
+
+/* Перетаскивание целей: мышь — сразу после сдвига, палец — долгое нажатие.
+ * Бросок на середину цели — сделать подцелью, на верх/низ строки — поставить перед/после,
+ * в пустое место под деревом — на верхний уровень. В собственную ветку бросить нельзя. */
+const GoalDrag = {
+  state: null,
+  justDropped: false,
+
+  attach(row, id) {
+    row.addEventListener("pointerdown", e => {
+      if (e.button !== 0 || e.target.closest("button")) return;
+      const st = { id, row, x0: e.clientX, y0: e.clientY, pointerId: e.pointerId, active: false, touch: e.pointerType !== "mouse" };
+      this.state = st;
+      if (st.touch) st.timer = setTimeout(() => this.start(e.clientX, e.clientY), 380);
+      const move = ev => this.move(ev);
+      const up = ev => { cleanup(); this.end(ev); };
+      const cleanup = () => {
+        removeEventListener("pointermove", move);
+        removeEventListener("pointerup", up);
+        removeEventListener("pointercancel", up);
+      };
+      addEventListener("pointermove", move);
+      addEventListener("pointerup", up);
+      addEventListener("pointercancel", up);
+    });
+  },
+
+  start(x, y) {
+    const st = this.state;
+    if (!st || st.active) return;
+    st.active = true;
+    if (navigator.vibrate) navigator.vibrate(10);
+    const r = st.row.getBoundingClientRect();
+    const ghost = st.row.cloneNode(true);
+    ghost.classList.add("goal-ghost");
+    ghost.style.width = r.width + "px";
+    ghost.style.left = r.left + "px";
+    ghost.style.top = r.top + "px";
+    st.dx = x - r.left; st.dy = y - r.top;
+    document.body.append(ghost);
+    st.ghost = ghost;
+    st.row.closest(".goal").classList.add("is-dragging");
+    document.body.classList.add("goal-dragging");
+    st.blocked = new Set([st.id, ...goalDescendants(st.id)]);
+    this.preventScroll = ev => ev.preventDefault();
+    document.addEventListener("touchmove", this.preventScroll, { passive: false });
+    this.place(x, y);
+  },
+
+  move(e) {
+    const st = this.state;
+    if (!st) return;
+    const dist = Math.hypot(e.clientX - st.x0, e.clientY - st.y0);
+    if (!st.active) {
+      if (st.touch) { if (dist > 8) { clearTimeout(st.timer); this.state = null; } return; }   // палец двигается — это прокрутка
+      if (dist > 5) this.start(e.clientX, e.clientY); else return;
+    }
+    e.preventDefault();
+    this.place(e.clientX, e.clientY);
+    // Автопрокрутка у краёв экрана.
+    const edge = 70;
+    if (e.clientY < edge) scrollBy(0, -12); else if (e.clientY > innerHeight - edge) scrollBy(0, 12);
+  },
+
+  // Двигает «призрак» и подсвечивает, куда упадёт цель.
+  place(x, y) {
+    const st = this.state;
+    st.ghost.style.transform = `translate(${x - st.dx - parseFloat(st.ghost.style.left)}px, ${y - st.dy - parseFloat(st.ghost.style.top)}px)`;
+    document.querySelectorAll(".goal-row.drop-before, .goal-row.drop-after, .goal-row.drop-into, #goal-tree.drop-root")
+      .forEach(n => n.classList.remove("drop-before", "drop-after", "drop-into", "drop-root"));
+    st.target = null;
+    const under = document.elementFromPoint(x, y);
+    const row = under && under.closest(".goal-row");
+    if (row) {
+      const tid = row.closest(".goal").dataset.id;
+      if (st.blocked.has(tid)) return;
+      const r = row.getBoundingClientRect();
+      const k = (y - r.top) / r.height;
+      const mode = k < 0.25 ? "before" : k > 0.75 ? "after" : "into";
+      row.classList.add(`drop-${mode}`);
+      st.target = { id: tid, mode };
+    } else if (under && !under.closest(".tabs") && !under.closest("#goal-tree")) {
+      document.getElementById("goal-tree").classList.add("drop-root");
+      st.target = { id: null, mode: "root" };
+    }
+  },
+
+  end() {
+    const st = this.state;
+    this.state = null;
+    if (!st) return;
+    clearTimeout(st.timer);
+    if (!st.active) return;
+    document.removeEventListener("touchmove", this.preventScroll);
+    st.ghost.remove();
+    document.body.classList.remove("goal-dragging");
+    this.justDropped = true;
+    setTimeout(() => { this.justDropped = false; }, 50);
+    if (st.target) this.drop(st.id, st.target);
+    renderGoals();
+  },
+
+  drop(id, { id: tid, mode }) {
+    const goals = Store.data.goals;
+    const g = Store.getGoal(id);
+    goals.splice(goals.indexOf(g), 1);
+    if (mode === "root") {
+      g.parentId = null;
+      goals.push(g);
+    } else if (mode === "into") {
+      g.parentId = tid;
+      collapsedGoals.delete(tid);
+      goals.push(g);                                    // в конец подцелей
+    } else {
+      const t = Store.getGoal(tid);
+      g.parentId = t.parentId || null;
+      goals.splice(goals.indexOf(t) + (mode === "after" ? 1 : 0), 0, g);
+    }
+    Store.save();
+    render();
+  },
+};
 
 const GoalDialog = {
   setup() {

@@ -280,6 +280,7 @@ button { font: inherit; color: inherit; }
 }
 .swipe-action button:active { opacity: .75; }
 .swipe-action .ico { font-size: 18px; line-height: 1; }
+.swipe-action .ico:empty { display: none; }
 
 /* Подсказка про свайпы */
 .hint {
@@ -947,3 +948,18 @@ html[data-theme="light"] .toast-action { color: color-mix(in srgb, var(--accent)
 .date-strip { scroll-snap-type: x mandatory; scroll-padding-inline: 16px; }
 .ds-day { scroll-snap-align: start; }
 @media (min-width: 768px) { .date-strip { scroll-padding-inline: 32px; } }
+
+/* Перетаскивание целей */
+.goal-row { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.goal-ghost {
+  position: fixed; z-index: 50; margin: 0; pointer-events: none;
+  box-shadow: 0 12px 32px rgb(0 0 0 / .18); opacity: .95; transform-origin: center;
+  border-color: var(--accent);
+}
+body.goal-dragging { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+.goal.is-dragging > .goal-row { opacity: .35; }
+.goal-row.drop-into { border-color: var(--accent); background: var(--accent-soft); }
+.goal-row.drop-before { box-shadow: 0 -3px 0 var(--accent); }
+.goal-row.drop-after { box-shadow: 0 3px 0 var(--accent); }
+#goal-tree.drop-root { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: var(--radius); }
+.goal-hint { margin: 16px 4px; font-size: 13px; color: var(--muted); text-align: center; }

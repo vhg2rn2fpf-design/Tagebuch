@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612080720">
+  <link rel="stylesheet" href="style.css?v=202612080725">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -31,7 +31,7 @@
         <span class="tab-icon" aria-hidden="true">✓</span><span>Задачи</span>
       </button>
       <button class="tab" data-view="history">
-        <span class="tab-icon" aria-hidden="true">◷</span><span>История</span>
+        <span class="tab-icon" aria-hidden="true"><svg class="tab-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11M6.5 20.5h11"/><path d="M8 3.5c0 4.2 4 5.6 4 8.5s-4 4.3-4 8.5M16 3.5c0 4.2-4 5.6-4 8.5s4 4.3 4 8.5"/></svg></span><span>История</span>
       </button>
       <button class="tab" data-view="goals">
         <span class="tab-icon" aria-hidden="true">◎</span><span>Цели</span>
@@ -78,6 +78,7 @@
         <button type="button" class="btn primary small" id="goal-add">+ Цель</button>
       </header>
       <ul class="goal-tree" id="goal-tree"></ul>
+      <p class="goal-hint" id="goal-hint">Цель можно перетащить на другую — станет подцелью. На телефоне — долгое нажатие.</p>
      </section>
 
      <section class="view" id="view-history" hidden>
@@ -306,6 +307,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612080720"></script>
+  <script src="app.js?v=202612080725"></script>
 </body>
 </html>
