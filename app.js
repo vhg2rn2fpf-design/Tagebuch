@@ -105,6 +105,40 @@ const Store = {
     this.save();
   },
 
+  // Удалить целиком, но сохранить прошлые выполненные/пропущенные дни для истории.
+  deleteTaskKeepHistory(id) {
+    const today = dateKey();
+    const keep = this.data.occurrences.some(o => o.taskId === id && o.date < today && (o.status === "done" || o.status === "skipped"));
+    if (!keep) return this.deleteTask(id);
+    const t = this.getTask(id);
+    t.deletedFrom = today;
+    this.data.occurrences = this.data.occurrences.filter(o => o.taskId !== id || o.date < today);
+    this.save();
+  },
+
+  // Убрать один день: отметка за этот день стирается, повтор в этот день больше не появится.
+  removeDay(id, date) {
+    const t = this.getTask(id);
+    if (!t) return;
+    this.data.occurrences = this.data.occurrences.filter(o => !(o.taskId === id && o.date === date));
+    const left = this.data.occurrences.some(o => o.taskId === id);
+    if (t.once === date || (t.deletedFrom && !left)) { this.deleteTask(id); return; }   // от задачи ничего не осталось
+    t.skipDates = [...new Set([...(t.skipDates || []), date])].sort();
+    // Старые убранные дни в прошлом больше не нужны — список не растёт бесконечно.
+    const old = dateKey(addDays(new Date(), -60));
+    t.skipDates = t.skipDates.filter(k => k >= old);
+    this.save();
+  },
+
+  // Вернуть задачу и её отметки как были (для «Отменить»).
+  restoreTask(task, occ) {
+    const i = this.data.tasks.findIndex(t => t.id === task.id);
+    if (i >= 0) this.data.tasks[i] = task; else this.data.tasks.push(task);
+    const ids = new Set(occ.map(o => o.id));
+    this.data.occurrences = this.data.occurrences.filter(o => !ids.has(o.id)).concat(occ);
+    this.save();
+  },
+
   // --- выполнения за дату ---
   findOccurrence(taskId, date) {
     return this.data.occurrences.find(o => o.taskId === taskId && o.date === date);
@@ -200,9 +234,17 @@ function formatDuration(min) {
 }
 
 // Бывает ли задача в этот день: разовая — только в свою дату, остальные — по дням недели.
+// skipDates — дни, убранные по одному; deletedFrom — задача удалена целиком с этой даты (прошлое остаётся в истории).
 function occursOn(task, d) {
-  return task.once ? task.once === dateKey(d) : task.repeatDays.includes(d.getDay());
+  const key = dateKey(d);
+  if (task.deletedFrom && key >= task.deletedFrom) return false;
+  if (task.skipDates && task.skipDates.includes(key)) return false;
+  return task.once ? task.once === key : task.repeatDays.includes(d.getDay());
 }
+
+// Задача не удалена целиком — её показываем в списках (цели, пустой экран).
+function isActive(t) { return !t.deletedFrom; }
+function activeTasks() { return Store.data.tasks.filter(isActive); }
 
 // Ближайший день недели (начиная с завтра), когда задача повторяется.
 function nextDayName(task) {
@@ -316,7 +358,10 @@ const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.
 function taskRow(t, { date, isNext, withSwipe, past = false }) {
   const li = el("li", "task");
   li.dataset.id = t.id;
+  li.dataset.date = date;
   const status = withSwipe || past ? statusOf(t, date) : "planned";
+  // Завтрашняя карточка: свайп влево — только «Удалить» (этот день).
+  const skey = withSwipe && date > dateKey() && status === "planned" ? "future" : status;
   if (past) li.classList.add("is-past");
   li.dataset.status = status;
   if (status === "done") li.classList.add("is-done");
@@ -338,7 +383,7 @@ function taskRow(t, { date, isNext, withSwipe, past = false }) {
       return a;
     };
     // lead — слева (открывается свайпом вправо), trail — справа (свайпом влево).
-    const acts = SWIPE_ACTIONS[status] || {};
+    const acts = SWIPE_ACTIONS[skey] || {};
     if (acts.lead) li.append(action(`lead ${acts.lead}`, ...ACTION_LOOK[acts.lead]));
     if (acts.trail) li.append(action(`trail ${acts.trail}`, ...ACTION_LOOK[acts.trail]));
   }
@@ -407,13 +452,13 @@ function taskRow(t, { date, isNext, withSwipe, past = false }) {
   card.addEventListener("keydown", e => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (status === "done") openDoneView(t.id, date); else if (!past) openTaskForm(t.id); }
     if (!withSwipe) return;
-    const acts = SWIPE_ACTIONS[status] || {};
+    const acts = SWIPE_ACTIONS[skey] || {};
     if (e.key === "ArrowRight" && acts.lead) openSwipe(li, "right");
     if (e.key === "ArrowLeft" && acts.trail) openSwipe(li, "left");
     if (e.key === "Escape") closeSwipe(li);
-    if ((e.key === "Delete" || e.key === "Backspace") && status === "planned") deleteTaskWithUndo(t.id);
+    if ((e.key === "Delete" || e.key === "Backspace") && status === "planned") deleteDayWithUndo(t.id, date);
   });
-  if (withSwipe) attachSwipe(li, card, status);
+  if (withSwipe) attachSwipe(li, card, skey);
   return li;
 }
 
@@ -427,6 +472,7 @@ const SWIPE_ACTIONS = {
   planned: { lead: "start", trail: "delete" },
   started: { trail: "finish" },
   done:    { lead: "undo" },
+  future:  { trail: "delete" },
 };
 const ACTION_LOOK = {
   start:  ["▶", "Начать"],
@@ -556,7 +602,7 @@ function runSwipeAction(li, kind) {
   if (kind === "start") startTask(id, li);
   else if (kind === "finish") finishTask(id);
   else if (kind === "undo") undoTask(id);
-  else if (kind === "delete") deleteTaskWithUndo(id);
+  else if (kind === "delete") deleteDayWithUndo(id, li.dataset.date);
 }
 
 function render() {
@@ -576,10 +622,10 @@ function render() {
   list.replaceChildren();
   if (tasks.length === 0) {
     const empty = el("li", "empty");
-    empty.append(el("p", null, Store.data.tasks.length
+    empty.append(el("p", null, activeTasks().length
       ? "На сегодня задач нет."
       : "Задач пока нет. Добавьте первую."));
-    if (!Store.data.tasks.length) {
+    if (!activeTasks().length) {
       const demo = el("button", "link-btn", "Добавить примеры задач");
       demo.type = "button";
       demo.addEventListener("click", addDemoData);
@@ -611,7 +657,7 @@ function render() {
   };
   const tomorrow = addDays(now, 1), tKey = dateKey(tomorrow);
   const tTasks = tasksOn(tomorrow);
-  if (tTasks.length) daySection(tKey, tTasks.map(t => taskRow(t, { date: tKey, isNext: false, withSwipe: false })), "is-tomorrow");
+  if (tTasks.length) daySection(tKey, tTasks.map(t => taskRow(t, { date: tKey, isNext: false, withSwipe: true })), "is-tomorrow");
   const yKey = dateKey(addDays(now, -1));
   const yRows = Store.data.occurrences
     .filter(o => o.date === yKey && (o.status === "done" || o.status === "skipped") && Store.getTask(o.taskId))
@@ -636,10 +682,16 @@ function finishedMeta(o) {
 function openDoneView(taskId, date, editable = false) {
   const t = Store.getTask(taskId), o = Store.findOccurrence(taskId, date);
   if (!t || !o) return;
+  // editable = открыто из истории: там же можно удалить запись за этот день.
+  const fromHistory = editable;
+  if (o.status !== "done") editable = false;          // пропущенный день — только посмотреть или удалить
+  const vd = document.getElementById("view-delete");
+  vd.hidden = !fromHistory;
+  vd.onclick = () => { dlg.close(); deleteDayWithUndo(taskId, date); };
   const dlg = document.getElementById("view-dialog");
   document.getElementById("view-title").textContent = t.title;
   const [day] = dayTitle(date);
-  document.getElementById("view-note").textContent = `${day} · ${finishedMeta(o) || "выполнено"}`;
+  document.getElementById("view-note").textContent = `${day} · ${o.status === "done" ? finishedMeta(o) || "выполнено" : "пропущено"}`;
   const body = document.getElementById("view-body");
   body.replaceChildren();
   const fields = {};
@@ -656,7 +708,7 @@ function openDoneView(taskId, date, editable = false) {
     } else b.append(el("p", null, text || "—"));
     body.append(b);
   };
-  block("conclusion", "Вывод", o.conclusion);
+  if (o.status === "done") block("conclusion", "Вывод", o.conclusion);
   if (editable || o.comment) block("comment", "Комментарий на эту дату", o.comment);
   const err = el("p", "form-error");
   if (editable) body.append(err);
@@ -745,6 +797,12 @@ function setupForm() {
   form.addEventListener("submit", onSubmit);
   document.getElementById("cancel-btn").addEventListener("click", () => dialog.close());
   document.getElementById("delete-btn").addEventListener("click", onDelete);
+  document.getElementById("day-delete-btn").addEventListener("click", () => {
+    const id = F.taskId.value, key = form._dayKey;
+    if (!id || !key) return;
+    dialog.close();
+    deleteDayWithUndo(id, key);
+  });
   document.getElementById("add-btn").addEventListener("click", () => openTaskForm(null));
 }
 
@@ -757,6 +815,8 @@ function openTaskForm(taskId, goalId = null) {
   document.getElementById("form-error").textContent = "";
   document.getElementById("dialog-title").textContent = t ? "Изменить задачу" : "Новая задача";
   document.getElementById("delete-btn").hidden = !t;
+  document.getElementById("day-delete-btn").hidden = true;
+  form._dayKey = null;
 
   F.taskId.value = t ? t.id : "";
   F.title.value = t ? t.title : "";
@@ -827,6 +887,7 @@ function onSubmit(e) {
     remindBefore: Number(F.remindBefore.value),
     duration: Number(F.duration.value),
     goalIds: existing ? existing.goalIds || [] : pendingGoalId ? [pendingGoalId] : [],
+    ...(existing && existing.skipDates && existing.skipDates.length ? { skipDates: existing.skipDates } : {}),
   };
   Store.upsertTask(task);
   if (existing && form._commentDrafts) {
@@ -856,7 +917,7 @@ function onDelete() {
   const btn = document.getElementById("delete-btn");
   if (btn.dataset.armed !== "1") {
     btn.dataset.armed = "1";
-    btn.textContent = "Точно удалить?";
+    btn.textContent = t.once ? "Точно удалить?" : "Удалить все повторы?";
     setTimeout(() => { btn.dataset.armed = ""; btn.textContent = "Удалить"; }, 3000);
     return;
   }
@@ -865,24 +926,48 @@ function onDelete() {
   deleteTaskWithUndo(id);
 }
 
-// Удаление задачи (со всеми отметками) с возможностью отменить в течение 5 секунд.
-function deleteTaskWithUndo(id) {
+// Убрать задачу только в один день (свайп на главном экране, кнопка в истории), с отменой.
+function deleteDayWithUndo(id, date) {
   const task = Store.getTask(id);
   if (!task) return;
+  if (task.once === date) return deleteTaskWithUndo(id, date);     // разовая — это и есть вся задача
+  const before = { ...task, skipDates: [...(task.skipDates || [])] };
+  const occ = Store.data.occurrences.filter(o => o.taskId === id && o.date === date).map(o => ({ ...o }));
+  const row = document.querySelector(`.task[data-id="${CSS.escape(id)}"][data-date="${date}"]`);
+  if (openRow === row) openRow = null;
+  const [day] = dayTitle(date);
+  const remove = () => {
+    Store.removeDay(id, date);
+    render();
+    toast(`«${task.title}» убрана: ${day.toLowerCase()}.`, "Отменить", () => {
+      Store.restoreTask(before, occ);
+      render();
+    });
+  };
+  animateRowOut(row, remove);
+}
+
+// Удаление задачи целиком: будущие повторы пропадают, прошлое остаётся в истории. Можно отменить.
+function deleteTaskWithUndo(id, date) {
+  const cur = Store.getTask(id);
+  if (!cur) return;
+  const task = { ...cur };
   const occ = Store.data.occurrences.filter(o => o.taskId === id).map(o => ({ ...o }));
-  const row = document.querySelector(`.task[data-id="${CSS.escape(id)}"]`);
+  const row = document.querySelector(`.task[data-id="${CSS.escape(id)}"]` + (date ? `[data-date="${date}"]` : ""));
   if (openRow === row) openRow = null;
   const remove = () => {
-    Store.deleteTask(id);
+    Store.deleteTaskKeepHistory(id);
     render();
     toast(`«${task.title}» удалена.`, "Отменить", () => {
-      Store.data.tasks.push(task);
-      Store.data.occurrences.push(...occ);
-      Store.save();
+      Store.restoreTask(task, occ);
       flash.added = task.id;
       render();
     });
   };
+  animateRowOut(row, remove);
+}
+
+function animateRowOut(row, remove) {
   if (row && !prefersReducedMotion()) {
     // Карточка уезжает влево и строка схлопывается.
     const h = row.offsetHeight;
@@ -1036,9 +1121,9 @@ function completeTask(taskId, conclusion) {
 // Ближайшая дата после `after` (не включая), когда задача повторяется.
 function nextTaskDate(task, after = new Date()) {
   if (task.once) return task.once > dateKey(after) ? parseDateKey(task.once) : null;
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 21; i++) {
     const d = addDays(after, i);
-    if (task.repeatDays.includes(d.getDay())) return d;
+    if (occursOn(task, d)) return d;
   }
   return null;
 }
@@ -1433,7 +1518,7 @@ function historyItem(t, o, kind) {
   const mark = el("span", "h-mark", status === "done" ? "✓" : status === "skipped" ? "пропущено" : status === "started" ? "идёт" : "");
   li.append(mark);
 
-  if (status === "done") {
+  if (status === "done" || (kind === "past" && status === "skipped")) {
     li.classList.add("is-tappable");
     li.tabIndex = 0;
     li.setAttribute("role", "button");
@@ -1586,6 +1671,11 @@ function setupDateStrip() {
 
 function openTaskWithComment(taskId, key) {
   openTaskForm(taskId);
+  // Открыли из истории на конкретную дату — можно убрать только этот день.
+  form._dayKey = key;
+  const db = document.getElementById("day-delete-btn");
+  db.hidden = false;
+  db.textContent = `Удалить только ${formatDateHuman(parseDateKey(key))}`;
   if ([...F.commentDate.options].some(op => op.value === key)) {
     F.commentDate.value = key;
     F.commentDate.dispatchEvent(new Event("change"));
@@ -1904,7 +1994,7 @@ const GoalDialog = {
   renderLinked() {
     const ul = document.getElementById("goal-tasks");
     ul.replaceChildren();
-    const tasks = Store.data.tasks.filter(t => this.linked.has(t.id));
+    const tasks = Store.data.tasks.filter(t => this.linked.has(t.id) && isActive(t));
     if (!tasks.length) ul.append(el("li", "goal-tasks-empty", "Пока нет задач."));
     for (const t of tasks) {
       const li = el("li");
@@ -1922,7 +2012,7 @@ const GoalDialog = {
     const box = document.getElementById("goal-picker");
     if (box.hidden) return;
     box.replaceChildren();
-    const all = [...Store.data.tasks].sort((a, b) => a.title.localeCompare(b.title, "ru"));
+    const all = activeTasks().sort((a, b) => a.title.localeCompare(b.title, "ru"));
     if (!all.length) { box.append(el("p", "goal-tasks-empty", "Задач ещё нет.")); return; }
     for (const t of all) {
       const lab = el("label", "goal-pick");

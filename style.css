@@ -982,3 +982,11 @@ body.goal-dragging { cursor: grabbing; -webkit-user-select: none; user-select: n
 .sync-error:not(:empty) { padding-bottom: 12px; }
 #sync-back { margin-top: 8px; }
 .sync-col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+
+/* «Удалить этот день» в форме задачи, открытой из истории — тихая ссылка над кнопками. */
+.day-delete {
+  display: block; margin: 4px 0 10px; padding: 6px 0; border: 0; background: none;
+  font: inherit; font-size: 14px; color: var(--danger); cursor: pointer;
+}
+.day-delete:hover { text-decoration: underline; }
+#view-delete { white-space: nowrap; }
