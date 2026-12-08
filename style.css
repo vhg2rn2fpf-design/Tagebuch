@@ -1054,3 +1054,42 @@ html.pointer-input .h-item:focus, html.pointer-input .task-card:focus, html.poin
 .ds-day { position: relative; z-index: 1; }
 .ds-day.is-selected:not(.is-today) { background: none; }
 html[data-motion="off"] .ds-day.is-selected:not(.is-today) { background: var(--accent-soft); }
+
+/* ---------- Конец дня ---------- */
+#view-tasks { position: relative; }
+.day-stack { position: relative; padding-bottom: 12px; }
+/* Два края под карточкой — как сгруппированные уведомления в iPhone */
+.day-stack::before, .day-stack::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: 6px; height: 20px;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--surface); border: 1px solid var(--card-border); border-top: 0;
+  opacity: .75;
+}
+.day-stack::after { left: 24px; right: 24px; bottom: 0; opacity: .45; }
+.day-stack-card {
+  position: relative; z-index: 1; width: 100%;
+  display: flex; align-items: center; gap: 14px;
+  min-height: 64px; padding: 14px 16px; text-align: left; cursor: pointer;
+  border-radius: var(--radius); border: 1px solid var(--card-border);
+  background: var(--surface); color: var(--text); font: inherit;
+  transition: transform .15s;
+}
+.day-stack-card:active { transform: scale(.98); }
+.day-stack-star { flex: 0 0 auto; width: 26px; height: 26px; color: var(--text); }
+.day-stack-star svg, .finale-star svg { width: 100%; height: 100%; display: block; fill: currentColor; }
+.day-stack-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.day-stack-title { font-weight: 600; font-size: 16px; }
+.day-stack-sub { font-size: 13px; color: var(--muted); }
+.day-stack-chev { color: var(--muted); font-size: 20px; }
+.day-stack-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 4px; font-size: 14px; color: var(--muted);
+}
+.finale-star {
+  position: absolute; left: 50%; width: 96px; height: 96px; margin-left: -48px;
+  color: var(--text); pointer-events: none; z-index: 5;
+  filter: drop-shadow(0 6px 18px rgb(0 0 0 / .18));
+}
+/* Завтра — на первый план, когда день закрыт */
+#view-tasks.is-day-done .is-tomorrow .up-head { color: var(--accent); font-size: 20px; }
+#view-tasks.is-day-done .is-tomorrow .task-card { opacity: 1; }

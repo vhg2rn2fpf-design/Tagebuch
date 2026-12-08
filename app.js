@@ -633,8 +633,17 @@ function render() {
     }
     list.append(empty);
   }
-  for (const t of tasks) {
-    list.append(taskRow(t, { date, isNext: next && next.id === t.id, withSwipe: true }));
+  // День завершён: все сегодняшние задачи выполнены — собираем их в одну стопку (если не раскрыта).
+  const dayDone = tasks.length > 0 && tasks.every(t => isDone(t, date));
+  const ds = DayStack.state();
+  document.getElementById("view-tasks").classList.toggle("is-day-done", dayDone);
+  if (dayDone && !ds.expanded && !DayStack.holdOpen) {
+    list.append(DayStack.node(tasks, date));
+  } else {
+    if (dayDone && !DayStack.holdOpen) list.append(DayStack.collapseRow());
+    for (const t of tasks) {
+      list.append(taskRow(t, { date, isNext: next && next.id === t.id, withSwipe: true }));
+    }
   }
 
 
@@ -1262,8 +1271,138 @@ function completeTask(taskId, conclusion) {
   o.conclusion = conclusion;
   Store.save();
   flash.done = taskId;
-  render();
+  const tasks = todayTasks();
+  const allDone = tasks.every(t => isDone(t, dateKey()));
+  if (allDone) {
+    // Сначала обычная анимация завершения, потом звезда и сборка в стопку.
+    DayStack.holdOpen = true;
+    DayStack.save({ expanded: false });
+    render();
+    DayStack.finale();
+  } else render();
 }
+
+/* ================= Конец дня: звезда и стопка «День завершён» =================
+ * Когда все задачи дня выполнены, карточки собираются в одну стопку, завтрашние выходят на первый план.
+ * Нажатие на стопку раскрывает список, «Свернуть» — собирает обратно. Состояние — на сегодняшнюю дату. */
+const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C12.7 6.6 17.4 11.3 24 12C17.4 12.7 12.7 17.4 12 24C11.3 17.4 6.6 12.7 0 12C6.6 11.3 11.3 6.6 12 0Z"/></svg>';
+const DayStack = {
+  KEY: "planner.dayStack",
+  holdOpen: false,           // пока идёт финальная анимация — список ещё развёрнут
+  state() {
+    try {
+      const s = JSON.parse(localStorage.getItem(this.KEY));
+      if (s && s.date === dateKey()) return s;
+    } catch (e) { /* пусто */ }
+    return { date: dateKey(), expanded: false };
+  },
+  save(patch) { localStorage.setItem(this.KEY, JSON.stringify({ ...this.state(), ...patch, date: dateKey() })); },
+
+  node(tasks, date) {
+    const li = el("li", "day-stack");
+    const card = el("button", "day-stack-card");
+    card.type = "button";
+    const star = el("span", "day-stack-star");
+    star.innerHTML = STAR_SVG;
+    const body = el("span", "day-stack-body");
+    const n = tasks.length;
+    const word = n % 10 === 1 && n % 100 !== 11 ? "задача" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "задачи" : "задач";
+    body.append(el("span", "day-stack-title", "День завершён"), el("span", "day-stack-sub", `${n} ${word} · нажмите, чтобы посмотреть`));
+    card.append(star, body, el("span", "day-stack-chev", "›"));
+    card.setAttribute("aria-label", `День завершён, ${n} ${word}. Показать.`);
+    card.addEventListener("click", () => this.expand());
+    li.append(card);
+    return li;
+  },
+  collapseRow() {
+    const li = el("li", "day-stack-bar");
+    li.append(el("span", null, "День завершён"));
+    const b = el("button", "link-btn", "Свернуть");
+    b.type = "button";
+    b.addEventListener("click", () => this.collapse());
+    li.append(b);
+    return li;
+  },
+
+  // FLIP для всего, что ниже списка: кнопка «Новая задача» и завтрашний день плавно переезжают.
+  flipBelow(change) {
+    const els = [document.getElementById("add-btn"), ...document.querySelectorAll("#upcoming .up-day")];
+    const before = els.map(e => e.getBoundingClientRect().top);
+    change();
+    if (prefersReducedMotion()) return;
+    const r = animRate();
+    els.forEach((e, i) => {
+      const dy = before[i] - e.getBoundingClientRect().top;
+      if (Math.abs(dy) > 1) e.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: "none" }],
+        { duration: 520 / r, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    });
+  },
+
+  expand() {
+    this.save({ expanded: true });
+    const list = document.getElementById("task-list");
+    const stackTop = list.getBoundingClientRect().top;
+    this.flipBelow(() => render());
+    if (prefersReducedMotion()) return;
+    const r = animRate();
+    [...list.children].forEach((row, i) => {
+      const dy = stackTop - row.getBoundingClientRect().top;
+      row.animate([
+        { transform: `translate3d(0,${dy}px,0) scale(${1 - Math.min(i, 3) * 0.03})`, opacity: i ? 0 : 1 },
+        { transform: "none", opacity: 1 },
+      ], { duration: 480 / r, delay: Math.min(i, 8) * 25 / r, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" });
+    });
+  },
+
+  collapse(onDone) {
+    const list = document.getElementById("task-list");
+    const rows = [...list.children];
+    const top = list.getBoundingClientRect().top;
+    const finish = () => {
+      this.holdOpen = false;
+      this.save({ expanded: false });
+      this.flipBelow(() => render());
+      const stack = list.querySelector(".day-stack");
+      if (stack && !prefersReducedMotion()) stack.animate([{ transform: "scale(.96)", opacity: .6 }, { transform: "none", opacity: 1 }],
+        { duration: 360 / animRate(), easing: "cubic-bezier(.16, 1, .3, 1)" });
+      if (onDone) onDone();
+    };
+    if (prefersReducedMotion()) return finish();
+    const r = animRate();
+    let left = rows.length;
+    if (!left) return finish();
+    rows.forEach((row, i) => {
+      const dy = top - row.getBoundingClientRect().top;
+      row.animate([
+        { transform: "none", opacity: 1 },
+        { transform: `translate3d(0,${dy}px,0) scale(${1 - Math.min(i, 3) * 0.03})`, opacity: i ? 0 : 1 },
+      ], { duration: 380 / r, delay: (rows.length - 1 - Math.min(i, rows.length - 1)) * 18 / r, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" })
+        .onfinish = () => { if (--left === 0) finish(); };
+    });
+  },
+
+  // Последняя задача выполнена: звезда, потом сборка в стопку.
+  finale() {
+    if (prefersReducedMotion()) { this.holdOpen = false; render(); return; }
+    const r = animRate();
+    setTimeout(() => {
+      const view = document.getElementById("view-tasks");
+      const list = document.getElementById("task-list");
+      const star = el("div", "finale-star");
+      star.innerHTML = STAR_SVG;
+      const lr = list.getBoundingClientRect(), vr = view.getBoundingClientRect();
+      star.style.top = `${Math.max(0, lr.top - vr.top + Math.min(lr.height, 300) / 2 - 48)}px`;
+      view.append(star);
+      star.animate([
+        { transform: "scale(.2) rotate(-90deg)", opacity: 0 },
+        { transform: "scale(1.1) rotate(10deg)", opacity: 1, offset: .45 },
+        { transform: "scale(1) rotate(0deg)", opacity: 1, offset: .7 },
+        { transform: "scale(1.5) rotate(45deg)", opacity: 0 },
+      ], { duration: 1300 / r, easing: "cubic-bezier(.3, .7, .3, 1)" }).onfinish = () => star.remove();
+      setTimeout(() => this.collapse(), 700 / r);
+    }, 1150 / r);                                  // дать доиграть анимации галочки
+  },
+};
 
 // Ближайшая дата после `after` (не включая), когда задача повторяется.
 function nextTaskDate(task, after = new Date()) {
