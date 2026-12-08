@@ -19,14 +19,37 @@ const Sync = {
 
   configured() {
     const c = window.TAGEBUCH_CONFIG || {};
-    return !!(c.supabaseUrl && c.supabaseKey && window.supabase);
+    return !!(c.supabaseUrl && c.supabaseKey);
+  },
+
+  // Библиотека Supabase (самый большой файл) грузится уже после показа экрана, не задерживая его.
+  loadLib() {
+    if (window.supabase) return Promise.resolve();
+    return new Promise((ok, fail) => {
+      const s = document.createElement("script");
+      s.src = "vendor/supabase.js";
+      s.async = true;
+      s.onload = ok; s.onerror = fail;
+      document.head.append(s);
+    });
   },
 
   async init() {
     this.rebuildSnap();
     this.setupUI();
     if (!this.configured()) { this.renderUI(); return; }
+    this.renderUI();
+    await this.start();
+  },
+
+  async start() {
     const c = window.TAGEBUCH_CONFIG;
+    try { await this.loadLib(); }
+    catch (e) {                                   // офлайн без кэша — попробуем, когда появится сеть
+      addEventListener("online", () => this.start(), { once: true });
+      return;
+    }
+    if (this.client) return;
     this.client = window.supabase.createClient(c.supabaseUrl, c.supabaseKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: "planner.auth" },
     });
@@ -228,6 +251,8 @@ const Sync = {
     const c = this.creds();
     if (!c) return;
     const err = document.getElementById("sync-error");
+    if (!this.client) await this.start();
+    if (!this.client) { err.textContent = "Нет связи с сервером. Проверьте интернет."; return; }
     const btn = document.getElementById("sync-signin");
     btn.disabled = true;
     const { error } = await this.client.auth.signInWithPassword(c);
@@ -247,6 +272,8 @@ const Sync = {
     const c = this.creds();
     if (!c) return;
     const err = document.getElementById("sync-error");
+    if (!this.client) await this.start();
+    if (!this.client) { err.textContent = "Нет связи с сервером. Проверьте интернет."; return; }
     const btn = document.getElementById("sync-signup");
     btn.disabled = true;
     const { data, error } = await this.client.auth.signUp({
