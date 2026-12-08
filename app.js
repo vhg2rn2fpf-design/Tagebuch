@@ -43,20 +43,158 @@ const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]; // пн…вс
 
 /* ================= Хранилище ================= */
 
+// IndexedDB: база «tagebuch», таблица items. Ключ — "kind|id" (task, occurrence, goal, note), плюс запись "meta".
+const DB_KINDS = { task: "tasks", occurrence: "occurrences", goal: "goals", note: "notes" };
+const DB = {
+  db: null, off: false, ready: false,
+  snap: new Map(),              // ключ → JSON, как записано в базе (чтобы писать только изменения)
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    if (!("indexedDB" in self)) return Promise.reject(new Error("no indexedDB"));
+    return new Promise((ok, fail) => {
+      const r = indexedDB.open("tagebuch", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("items");
+      r.onsuccess = () => { this.db = r.result; ok(this.db); };
+      r.onerror = () => fail(r.error);
+      r.onblocked = () => fail(new Error("blocked"));
+    });
+  },
+  async hasMeta() {
+    const db = await this.open();
+    return new Promise((ok, fail) => {
+      const q = db.transaction("items").objectStore("items").get("meta");
+      q.onsuccess = () => ok(!!q.result); q.onerror = () => fail(q.error);
+    });
+  },
+  // Всё содержимое базы → объект data, или null, если база пустая.
+  async loadAll() {
+    const db = await this.open();
+    const [keys, vals] = await new Promise((ok, fail) => {
+      const st = db.transaction("items").objectStore("items");
+      const a = st.getAllKeys(), b = st.getAll();
+      let n = 0; const done = () => { if (++n === 2) ok([a.result, b.result]); };
+      a.onsuccess = b.onsuccess = done; a.onerror = b.onerror = () => fail(a.error || b.error);
+    });
+    const i = keys.indexOf("meta");
+    if (i < 0) return null;
+    const data = { ...vals[i], tasks: [], occurrences: [], goals: [], notes: [] };
+    keys.forEach((k, j) => {
+      if (k === "meta") return;
+      const kind = k.slice(0, k.indexOf("|"));
+      if (DB_KINDS[kind]) data[DB_KINDS[kind]].push(vals[j]);
+    });
+    return data;
+  },
+  meta(data) {
+    const { tasks, occurrences, goals, notes, ...meta } = data;
+    return meta;
+  },
+  // Запомнить, что уже лежит в базе; full = записать всё (перенос из localStorage).
+  prime(data, full) {
+    this.snap = new Map();
+    if (full) { this.ready = true; this.sync(data); return; }
+    for (const [kind, arr] of Object.entries(DB_KINDS)) for (const x of data[arr]) this.snap.set(kind + "|" + x.id, JSON.stringify(x));
+    this.snap.set("meta", JSON.stringify(this.meta(data)));
+    this.ready = true;
+  },
+  // Изменения относительно базы: changed — [[ключ, запись]], dels — ключи удалённых.
+  diff(data) {
+    const changed = [], seen = new Set();
+    for (const [kind, arr] of Object.entries(DB_KINDS)) {
+      for (const x of data[arr] || []) {
+        const k = kind + "|" + x.id;
+        seen.add(k);
+        if (this.snap.get(k) !== JSON.stringify(x)) changed.push([k, x]);
+      }
+    }
+    const m = this.meta(data);
+    seen.add("meta");
+    if (this.snap.get("meta") !== JSON.stringify(m)) changed.push(["meta", m]);
+    const dels = [...this.snap.keys()].filter(k => !seen.has(k));
+    return { changed, dels };
+  },
+  commit({ changed, dels }) {
+    if (!changed.length && !dels.length) return;
+    const rows = changed.map(([k, x]) => { const j = JSON.stringify(x); this.snap.set(k, j); return [k, JSON.parse(j)]; });
+    dels.forEach(k => this.snap.delete(k));
+    this.open().then(db => {
+      const tx = db.transaction("items", "readwrite"), st = tx.objectStore("items");
+      rows.forEach(([k, v]) => st.put(v, k));
+      dels.forEach(k => st.delete(k));
+      tx.onerror = () => console.error("Не удалось сохранить", tx.error);
+    });
+  },
+  // Найти изменения относительно базы и записать их одной транзакцией.
+  sync(data) {
+    const puts = [], seen = new Set();
+    for (const [kind, arr] of Object.entries(DB_KINDS)) {
+      for (const x of data[arr] || []) {
+        const k = kind + "|" + x.id, j = JSON.stringify(x);
+        seen.add(k);
+        if (this.snap.get(k) !== j) { this.snap.set(k, j); puts.push([k, x]); }
+      }
+    }
+    const m = this.meta(data), mj = JSON.stringify(m);
+    seen.add("meta");
+    if (this.snap.get("meta") !== mj) { this.snap.set("meta", mj); puts.push(["meta", m]); }
+    const dels = [...this.snap.keys()].filter(k => !seen.has(k));
+    dels.forEach(k => this.snap.delete(k));
+    if (!puts.length && !dels.length) return;
+    // Копии, а не живые объекты: запись асинхронная, данные к тому моменту могут уже поменяться.
+    const rows = puts.map(([k, v]) => [k, JSON.parse(this.snap.get(k))]);
+    this.open().then(db => {
+      const tx = db.transaction("items", "readwrite"), st = tx.objectStore("items");
+      rows.forEach(([k, v]) => st.put(v, k));
+      dels.forEach(k => st.delete(k));
+      tx.onerror = () => console.error("Не удалось сохранить", tx.error);
+    });
+  },
+};
+
 const Store = {
   data: null,
 
-  load() {
+  // Данные лежат во встроенной базе браузера (IndexedDB): каждая запись отдельно, места — сотни мегабайт.
+  // При первом запуске новой версии всё переносится из localStorage (там остаётся резервная копия на 30 дней).
+  // Если IndexedDB недоступна, работаем по-старому, через localStorage.
+  async load() {
+    let data = null;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      this.data = raw ? JSON.parse(raw) : null;
+      data = await DB.loadAll();
+      if (!data) {                                   // первый запуск на IndexedDB — перенос
+        const raw = localStorage.getItem(STORAGE_KEY);
+        data = raw ? JSON.parse(raw) : null;
+        if (data) { this.migratedFrom = raw; }
+      }
     } catch (e) {
-      console.error("Не удалось прочитать данные", e);
-      this.data = null;
+      console.warn("IndexedDB недоступна, работаю через localStorage", e);
+      DB.off = true;
+      try { const raw = localStorage.getItem(STORAGE_KEY); data = raw ? JSON.parse(raw) : null; }
+      catch (e2) { console.error("Не удалось прочитать данные", e2); }
     }
+    this.data = data;
+    this.normalize();
+    // Снимок для синхронизации — сразу после чтения, до любых изменений (иначе изменения при старте не уйдут в облако).
+    if (window.Sync) Sync.rebuildSnap();
+    if (!DB.off) {
+      DB.prime(this.data, !!this.migratedFrom || !(await DB.hasMeta()));
+      if (this.migratedFrom) {
+        try { localStorage.setItem(STORAGE_KEY + ".backup", JSON.stringify({ at: Date.now(), data: this.migratedFrom })); } catch (e) { /* нет места — не страшно, данные уже в базе */ }
+        localStorage.removeItem(STORAGE_KEY);
+      } else {
+        try {                                        // резервную копию через 30 дней убираем
+          const b = JSON.parse(localStorage.getItem(STORAGE_KEY + ".backup") || "null");
+          if (b && Date.now() - b.at > 30 * 864e5) localStorage.removeItem(STORAGE_KEY + ".backup");
+        } catch (e) { /* пусто */ }
+      }
+    }
+  },
+
+  normalize() {
     if (!this.data || this.data.version !== 1) {
       this.data = { version: 1, tasks: [], occurrences: [], goals: [] };
     }
+    this.data.notes ||= [];
     this.data.notified ||= {};
     // Миграция: одна цель (goalId) → список целей (goalIds).
     let migrated = false;
@@ -81,14 +219,27 @@ const Store = {
       seen.set(key, o);
     }
     this.data.occurrences = this.data.occurrences.filter(o => !o._dup);
-    if (migrated) localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+    if (migrated) this.persist();
     this.data.lastClosedDate ||= dateKey(addDays(new Date(), -1));
   },
 
   save() {
     this.dropIndex();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
-    if (window.Sync) Sync.track();          // отправить изменения в облако (этап 8)
+    if (DB.off || !DB.ready) {
+      if (window.Sync) Sync.track();        // отправить изменения в облако; ставит updatedAt
+      this.persist();
+      return;
+    }
+    // Один проход: база находит изменившиеся записи, синхронизация смотрит только их, потом они пишутся на устройство.
+    const ch = DB.diff(this.data);
+    if (window.Sync) Sync.trackSubset(ch.changed, ch.dels);
+    DB.commit(ch);
+  },
+
+  // Записать на устройство: в IndexedDB — только изменившиеся записи, иначе весь объект в localStorage.
+  persist() {
+    if (DB.off || !DB.ready) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data)); } catch (e) { console.error(e); } return; }
+    DB.sync(this.data);
   },
 
   // --- задачи ---
@@ -1750,6 +1901,7 @@ function updateTimerNode(node) {
 }
 
 function tickTimers() {
+  if (!Store.data) return;
   document.querySelectorAll(".timer").forEach(updateTimerNode);
   const o = activeOccurrence();
   if (o) {
@@ -2087,6 +2239,7 @@ function setupViews() {
         document.querySelectorAll(".view").forEach(v => { v.hidden = v !== to; v.style.animation = "none"; });
         if (tab.dataset.view === "history") { stripMonth = 0; renderHistory(); }
         if (tab.dataset.view === "goals") renderGoals();
+        if (tab.dataset.view === "page") Page.render();
         window.scrollTo(0, 0);
         if (!prefersReducedMotion()) to.animate([
           { opacity: 0, transform: `translate3d(${dir * 18}px,0,0)` }, { opacity: 1, transform: "none" },
@@ -2842,21 +2995,320 @@ function addDemoData() {
   render();
 }
 
+
+/* ================= Page: запись дня =================
+ * На каждый день одна запись. Внутри — темы, в каждой теме — дополнения со временем.
+ * Дополнение = Note { id, date: "YYYY-MM-DD", topic: "" | название, text, at: ISO (когда написано), updatedAt }.
+ * Хранится в IndexedDB и синхронизируется как kind "note". */
+const Page = {
+  date: dateKey(),
+  topic: "",                 // выбранная тема для нового дополнения
+  extraTopics: new Map(),    // date → темы, созданные, но ещё без дополнений
+  editing: null,
+
+  notesOn(key) {
+    return Store.data.notes.filter(n => n.date === key && !n.deleted).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  },
+  topicsOn(key) {
+    const t = [];
+    for (const n of this.notesOn(key)) if (!t.includes(n.topic)) t.push(n.topic);
+    for (const x of this.extraTopics.get(key) || []) if (!t.includes(x)) t.push(x);
+    return t;
+  },
+
+  setup() {
+    const $ = id => document.getElementById(id);
+    $("pg-prev").addEventListener("click", () => this.go(-1));
+    $("pg-next").addEventListener("click", () => this.go(1));
+    $("pg-today").addEventListener("click", () => { this.date = dateKey(); this.render("fade"); });
+    $("pg-add").addEventListener("click", () => this.add());
+    $("pg-input").addEventListener("keydown", e => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.add(); }
+    });
+    // Свайп по экрану влево/вправо — соседний день (как листать страницы).
+    let sx = 0, sy = 0, on = false;
+    const body = $("pg-body");
+    body.addEventListener("touchstart", e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; on = true; }, { passive: true });
+    body.addEventListener("touchend", e => {
+      if (!on) return; on = false;
+      const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) this.go(dx < 0 ? 1 : -1);
+    }, { passive: true });
+
+    $("note-cancel").addEventListener("click", () => $("note-dialog").close());
+    $("note-save").addEventListener("click", () => this.saveEdit());
+    $("note-delete").addEventListener("click", () => this.deleteEdit());
+    $("topic-cancel").addEventListener("click", () => $("topic-dialog").close());
+    $("topic-save").addEventListener("click", () => this.addTopic());
+    $("topic-form").addEventListener("submit", e => { e.preventDefault(); this.addTopic(); });
+  },
+
+  go(step) {
+    const d = addDays(parseDateKey(this.date), step);
+    if (dateKey(d) > dateKey()) { this.bump(step); return; }       // в будущее записей нет
+    this.date = dateKey(d);
+    this.render(step);
+  },
+  bump(step) {
+    if (prefersReducedMotion()) return;
+    document.getElementById("pg-body").animate([{ transform: "none" }, { transform: `translateX(${-step * 10}px)` }, { transform: "none" }], { duration: 260, easing: "ease-out" });
+  },
+
+  // dir: 1 / -1 — листаем на день вперёд/назад, "fade" — просто сменить.
+  render(dir) {
+    if (!Store.data) return;
+    const $ = id => document.getElementById(id);
+    const today = dateKey(), d = parseDateKey(this.date);
+    const yest = dateKey(addDays(new Date(), -1));
+    $("pg-title").textContent = this.date === today ? "Сегодня" : this.date === yest ? "Вчера"
+      : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+    $("pg-weekday").textContent = d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+    $("pg-next").disabled = this.date >= today;
+    $("pg-today").hidden = this.date === today;
+
+    const notes = this.notesOn(this.date), topics = this.topicsOn(this.date);
+    if (!topics.includes(this.topic) && this.topic !== "") this.topic = "";
+    const body = $("pg-body");
+    const frag = [];
+    if (!notes.length && !topics.length) {
+      frag.push(el("p", "pg-empty", this.date === today ? "Запись дня пока пуста. Напишите первое дополнение ниже." : "В этот день записей нет."));
+    }
+    for (const topic of topics) {
+      const sec = el("section", "pg-topic");
+      const head = el("div", "pg-topic-head");
+      head.append(el("span", null, topic || "Без темы"));
+      const plus = el("button", "pg-topic-add", "+");
+      plus.type = "button";
+      plus.setAttribute("aria-label", `Дополнить «${topic || "Без темы"}»`);
+      plus.addEventListener("click", () => { this.topic = topic; this.renderTopics(); document.getElementById("pg-input").focus(); });
+      head.append(plus);
+      const list = el("ul", "pg-list card");
+      for (const n of notes.filter(x => x.topic === topic)) list.append(this.noteRow(n));
+      sec.append(head);
+      if (list.children.length) sec.append(list);
+      frag.push(sec);
+    }
+    body.replaceChildren(...frag);
+    this.renderTopics();
+    if (dir && !prefersReducedMotion()) {
+      const x = dir === "fade" ? 0 : dir * 24;
+      body.animate([{ opacity: 0, transform: `translate3d(${x}px,0,0)` }, { opacity: 1, transform: "none" }],
+        { duration: 220, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    }
+  },
+
+  noteRow(n) {
+    const li = el("li", "pg-note");
+    li.dataset.id = n.id;
+    li.tabIndex = 0;
+    li.append(el("span", "pg-time", new Date(n.at).toTimeString().slice(0, 5)), el("span", "pg-text", n.text));
+    li.addEventListener("click", () => this.edit(n.id));
+    li.addEventListener("keydown", e => { if (e.key === "Enter") this.edit(n.id); });
+    return li;
+  },
+
+  renderTopics() {
+    const box = document.getElementById("pg-topics");
+    const topics = this.topicsOn(this.date);
+    if (!topics.includes("")) topics.unshift("");
+    const chips = topics.map(t => {
+      const b = el("button", "pg-chip", t || "Без темы");
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(t === this.topic));
+      b.addEventListener("click", () => { this.topic = t; this.renderTopics(); });
+      return b;
+    });
+    const add = el("button", "pg-chip is-new", "+ тема");
+    add.type = "button";
+    add.addEventListener("click", () => {
+      document.getElementById("topic-name").value = "";
+      document.getElementById("topic-dialog").showModal();
+      document.getElementById("topic-name").focus();
+    });
+    box.replaceChildren(...chips, add);
+    document.getElementById("pg-hint").textContent = this.date === dateKey() ? "" : "Дополнение к записи за этот день";
+  },
+
+  addTopic() {
+    const name = document.getElementById("topic-name").value.trim().replace(/\s+/g, " ");
+    if (!name) { document.getElementById("topic-name").focus(); return; }
+    const list = this.extraTopics.get(this.date) || [];
+    if (!list.includes(name)) list.push(name);
+    this.extraTopics.set(this.date, list);
+    this.topic = name;
+    document.getElementById("topic-dialog").close();
+    this.render();
+    document.getElementById("pg-input").focus({ preventScroll: true });
+  },
+
+  add() {
+    const input = document.getElementById("pg-input");
+    const text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    // Время — текущее; для прошлого дня тоже «сейчас», чтобы было видно, когда дописано.
+    const n = { id: uid(), date: this.date, topic: this.topic, text, at: new Date().toISOString() };
+    Store.data.notes.push(n);
+    Store.save();
+    input.value = "";
+    const extra = this.extraTopics.get(this.date);
+    if (extra) this.extraTopics.set(this.date, extra.filter(t => t !== n.topic));
+    this.render();
+    const row = document.querySelector(`#pg-body .pg-note[data-id="${CSS.escape(n.id)}"]`);
+    if (row && !prefersReducedMotion()) row.animate([{ opacity: 0, transform: "translate3d(0,8px,0)" }, { opacity: 1, transform: "none" }],
+      { duration: 260, easing: "cubic-bezier(.16, 1, .3, 1)" });
+  },
+
+  edit(id) {
+    const n = Store.data.notes.find(x => x.id === id);
+    if (!n) return;
+    this.editing = id;
+    const at = new Date(n.at);
+    document.getElementById("note-meta").textContent = `Добавлено ${at.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} в ${at.toTimeString().slice(0, 5)}`;
+    document.getElementById("note-topic").value = n.topic;
+    document.getElementById("note-text").value = n.text;
+    document.getElementById("note-dialog").showModal();
+    document.getElementById("note-title").focus({ preventScroll: true });
+  },
+  saveEdit() {
+    const n = Store.data.notes.find(x => x.id === this.editing);
+    const text = document.getElementById("note-text").value.trim();
+    if (!n) return;
+    if (!text) { document.getElementById("note-text").focus(); return; }
+    n.text = text;
+    n.topic = document.getElementById("note-topic").value.trim().replace(/\s+/g, " ");
+    Store.save();
+    document.getElementById("note-dialog").close();
+    this.render();
+  },
+  deleteEdit() {
+    const i = Store.data.notes.findIndex(x => x.id === this.editing);
+    if (i < 0) return;
+    const [n] = Store.data.notes.splice(i, 1);
+    Store.save();
+    document.getElementById("note-dialog").close();
+    const row = document.querySelector(`#pg-body .pg-note[data-id="${CSS.escape(n.id)}"]`);
+    const done = () => { this.render(); toast("Дополнение удалено.", "Отменить", () => { Store.data.notes.push(n); Store.save(); this.render(); }); };
+    if (row && !prefersReducedMotion()) {
+      row.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translate3d(-40px,0,0)" }], { duration: 220, easing: "ease-in", fill: "forwards" }).onfinish = done;
+    } else done();
+  },
+
+  // Открыть день и подсветить дополнение (из поиска).
+  open(date, noteId) {
+    this.date = date > dateKey() ? dateKey() : date;
+    const tab = document.querySelector('.tab[data-view="page"]');
+    if (!tab.classList.contains("is-active")) tab.click();
+    setTimeout(() => {
+      this.render();
+      const row = noteId && document.querySelector(`#pg-body .pg-note[data-id="${CSS.escape(noteId)}"]`);
+      if (row) { row.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" }); row.classList.add("is-flash"); }
+    }, 360);
+  },
+};
+
+/* ================= Общий поиск =================
+ * Одна строка ищет по названиям задач, выводам и комментариям, целям и дополнениям записей дня.
+ * Без учёта регистра и «ё/е». Нажатие открывает найденное на своём месте. */
+const Search = {
+  norm(s) { return String(s || "").toLowerCase().replace(/ё/g, "е"); },
+  setup() {
+    document.querySelectorAll(".search-open").forEach(b => b.addEventListener("click", () => this.open()));
+    const input = document.getElementById("search-input");
+    let t = 0;
+    input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => this.run(input.value), 120); });
+    document.getElementById("search-close").addEventListener("click", () => document.getElementById("search-dialog").close());
+    document.getElementById("search-form").addEventListener("submit", e => { e.preventDefault(); input.blur(); });
+  },
+  open() {
+    const input = document.getElementById("search-input");
+    document.getElementById("search-dialog").showModal();
+    input.focus();
+    input.select();
+    this.run(input.value);
+  },
+  // Кусочек текста вокруг совпадения, совпадение — в <mark>.
+  snippet(text, q) {
+    const n = this.norm(text), i = n.indexOf(q);
+    const span = el("span", "sr-text");
+    if (i < 0) { span.textContent = text; return span; }
+    const from = Math.max(0, i - 40);
+    if (from) span.append("…");
+    span.append(text.slice(from, i));
+    span.append(el("mark", null, text.slice(i, i + q.length)));
+    span.append(text.slice(i + q.length));
+    return span;
+  },
+  item(meta, text, q, onClick) {
+    const b = el("button", "sr-item");
+    b.type = "button";
+    b.append(el("span", "sr-meta", meta), this.snippet(text, q));
+    b.addEventListener("click", () => { document.getElementById("search-dialog").close(); setTimeout(onClick, 200); });
+    return b;
+  },
+  humanDate(key) {
+    const d = parseDateKey(key);
+    return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+  },
+  run(raw) {
+    const box = document.getElementById("search-results");
+    const q = this.norm(raw.trim());
+    if (q.length < 2) { box.replaceChildren(el("p", "sr-empty", "Введите хотя бы две буквы.")); return; }
+    const LIMIT = 40;
+    const groups = [];
+    // Записи дня
+    const notes = Store.data.notes.filter(n => !n.deleted && (this.norm(n.text).includes(q) || this.norm(n.topic).includes(q)))
+      .sort((a, b) => (a.at > b.at ? -1 : 1));
+    if (notes.length) groups.push(["Записи", notes.slice(0, LIMIT).map(n =>
+      this.item(`${this.humanDate(n.date)} · ${new Date(n.at).toTimeString().slice(0, 5)}${n.topic ? " · " + n.topic : ""}`, n.text, q, () => Page.open(n.date, n.id)))]);
+    // Выводы и комментарии
+    const occ = [];
+    for (const o of Store.data.occurrences) {
+      const t = Store.getTask(o.taskId);
+      if (!t) continue;
+      if (o.conclusion && this.norm(o.conclusion).includes(q)) occ.push([o, t, "Вывод", o.conclusion]);
+      else if (o.comment && this.norm(o.comment).includes(q)) occ.push([o, t, "Комментарий", o.comment]);
+    }
+    occ.sort((a, b) => (a[0].date > b[0].date ? -1 : 1));
+    if (occ.length) groups.push(["Выводы и комментарии", occ.slice(0, LIMIT).map(([o, t, kind, text]) =>
+      this.item(`${this.humanDate(o.date)} · ${t.title} · ${kind}`, text, q, () => openDoneView(t.id, o.date, o.date < dateKey())))]);
+    // Задачи и цели
+    const tasks = Store.data.tasks.filter(t => isActive(t) && this.norm(t.title).includes(q));
+    const goals = Store.data.goals.filter(g => this.norm(g.title).includes(q) || this.norm(g.comment).includes(q));
+    if (tasks.length || goals.length) groups.push(["Задачи и цели", [
+      ...tasks.slice(0, LIMIT).map(t => this.item("Задача", t.title, q, () => openTaskForm(t.id))),
+      ...goals.slice(0, LIMIT).map(g => this.item("Цель", this.norm(g.title).includes(q) ? g.title : g.comment, q, () => {
+        const tab = document.querySelector('.tab[data-view="goals"]');
+        if (!tab.classList.contains("is-active")) tab.click();
+        setTimeout(() => typeof GoalDialog !== "undefined" && GoalDialog.open && GoalDialog.open(g.id), 360);
+      })),
+    ]]);
+    if (!groups.length) { box.replaceChildren(el("p", "sr-empty", "Ничего не найдено.")); return; }
+    const out = [];
+    for (const [title, items] of groups) out.push(el("p", "sr-group", title), ...items);
+    box.replaceChildren(...out);
+  },
+};
+
 /* ================= Старт ================= */
 
 // Порядок важен: настройки и разделы — первыми, чтобы ошибка в списке задач
 // не оставила приложение без навигации и настроек.
 Settings.setup();
 setupViews();
-Store.load();
-closePastDays();
 setupForm();
 TimePicker.setup();
 FinishDialog.setup();
 GoalDialog.setup();
 setupDateStrip();
-render();
-checkReminders();
+Page.setup();
+Search.setup();
+Store.ready = Store.load().then(() => {
+  closePastDays();
+  render();
+  checkReminders();
+  Page.render();
+});
 
 document.getElementById("hint-close").addEventListener("click", () => { document.getElementById("fact").hidden = true; });
 showFact();
@@ -2873,6 +3325,7 @@ function safeRender() {
 }
 
 function minuteTick() {
+  if (!Store.data) return;
   if (dateKey() !== lastDay) { lastDay = dateKey(); closePastDays(); }
   // Не перерисовываем, пока открыта кнопка свайпа или окно — иначе всё закроется само.
   safeRender();

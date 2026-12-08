@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612081328">
+  <link rel="stylesheet" href="style.css?v=202612081440">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -34,6 +34,9 @@
       <div class="brand">Tagebuch</div>
       <button class="tab is-active" data-view="tasks">
         <span class="tab-icon" aria-hidden="true">✓</span><span>Задачи</span>
+      </button>
+      <button class="tab" data-view="page">
+        <span class="tab-icon" aria-hidden="true"><svg class="tab-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8.5L18 7v13.5H6z"/><path d="M14.5 3.5V7H18"/><path d="M9 11.5h6M9 15h6"/></svg></span><span>Page</span>
       </button>
       <button class="tab" data-view="history">
         <span class="tab-icon" aria-hidden="true"><svg class="tab-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11M6.5 20.5h11"/><path d="M8 3.5c0 4.2 4 5.6 4 8.5s-4 4.3-4 8.5M16 3.5c0 4.2-4 5.6-4 8.5s4 4.3 4 8.5"/></svg></span><span>История</span>
@@ -86,9 +89,34 @@
       <p class="goal-hint" id="goal-hint">Цель можно перетащить на другую — станет подцелью. На телефоне — долгое нажатие.</p>
      </section>
 
+     <section class="view" id="view-page" hidden>
+      <header class="page-head">
+        <div>
+          <p class="page-date" id="pg-weekday"></p>
+          <h1 id="pg-title">Сегодня</h1>
+        </div>
+        <button type="button" class="icon-btn search-open" aria-label="Поиск"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg></button>
+      </header>
+      <div class="pg-nav">
+        <button type="button" class="ds-arrow" id="pg-prev" aria-label="Предыдущий день">‹</button>
+        <button type="button" class="link-btn" id="pg-today" hidden>К сегодня</button>
+        <button type="button" class="ds-arrow" id="pg-next" aria-label="Следующий день">›</button>
+      </div>
+      <div id="pg-body"></div>
+      <div class="pg-compose card">
+        <div class="pg-topics" id="pg-topics" role="radiogroup" aria-label="Тема"></div>
+        <textarea id="pg-input" rows="3" maxlength="5000" placeholder="Что нового?"></textarea>
+        <div class="pg-compose-foot">
+          <span class="pg-hint" id="pg-hint"></span>
+          <button type="button" class="btn primary small" id="pg-add">Добавить</button>
+        </div>
+      </div>
+     </section>
+
      <section class="view" id="view-history" hidden>
       <header class="page-head">
         <div><h1>История</h1></div>
+        <button type="button" class="icon-btn search-open" aria-label="Поиск"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg></button>
       </header>
       <div class="ds-wrap">
         <div class="ds-bar">
@@ -375,10 +403,56 @@
     </form>
   </dialog>
 
+  <dialog class="sheet" id="note-dialog" aria-labelledby="note-title">
+    <form method="dialog" id="note-form">
+      <h2 id="note-title" tabindex="-1">Дополнение</h2>
+      <p class="dialog-note" id="note-meta"></p>
+      <label class="field">
+        <span>Тема</span>
+        <input type="text" id="note-topic" maxlength="60" placeholder="Без темы" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>Текст</span>
+        <textarea id="note-text" rows="5" maxlength="5000"></textarea>
+      </label>
+      <div class="actions">
+        <button type="button" class="btn danger" id="note-delete">Удалить</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="note-cancel">Отмена</button>
+        <button type="button" class="btn primary" id="note-save">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="topic-dialog" aria-labelledby="topic-title">
+    <form method="dialog" id="topic-form">
+      <h2 id="topic-title" tabindex="-1">Новая тема</h2>
+      <label class="field">
+        <span>Название</span>
+        <input type="text" id="topic-name" maxlength="60" placeholder="Например: Работа" autocomplete="off">
+      </label>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="topic-cancel">Отмена</button>
+        <button type="button" class="btn primary" id="topic-save">Добавить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet search-sheet" id="search-dialog" aria-label="Поиск">
+    <form method="dialog" id="search-form">
+      <div class="search-bar">
+        <input type="search" id="search-input" placeholder="Поиск по задачам, выводам и записям" autocomplete="off" enterkeyhint="search">
+        <button type="button" class="link-btn" id="search-close">Готово</button>
+      </div>
+      <div class="search-results" id="search-results"></div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="config.js?v=202612081328"></script>
-  <script src="app.js?v=202612081328"></script>
-  <script src="sync.js?v=202612081328"></script>
+  <script src="config.js?v=202612081440"></script>
+  <script src="app.js?v=202612081440"></script>
+  <script src="sync.js?v=202612081440"></script>
 </body>
 </html>
