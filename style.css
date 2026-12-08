@@ -1102,44 +1102,51 @@ html[data-motion="off"] .ds-day.is-selected:not(.is-today) { background: var(--a
 }
 .day-stack.edges-in::before, .day-stack.edges-in::after { animation: fade-up .3s ease-out both; }
 
-/* ================= Тема «Valise»: строго, белый фон, чёрный акцент ================= */
-html[data-style="valise"][data-theme="light"] {
+/* ================= Оформление «Rude»: строго, белый фон, чёрный акцент ================= */
+html[data-style="rude"][data-theme="light"] {
   --bg: #ffffff; --surface: #ffffff; --text: #0a0a0a; --muted: #707070;
   --line: #e8e8e8; --card-border: #dedede;
   --accent-soft: #f2f2f2; --done: #0a0a0a; --danger: #b3261e;
 }
-html[data-style="valise"][data-theme="dark"] {
+html[data-style="rude"][data-theme="dark"] {
   --bg: #000000; --surface: #0a0a0a; --text: #f5f5f5; --muted: #8c8c8c;
   --line: #222222; --card-border: #2b2b2b;
   --accent-soft: #1d1d1d; --done: #f5f5f5; --danger: #ff6b5e;
 }
-html[data-style="valise"] { --radius: 6px; }
+html[data-style="rude"] { --radius: 6px; }
 /* Галочка — цвета фона на чёрном (белом) кружке */
-html[data-style="valise"] .status path { stroke: var(--bg); }
-html[data-style="valise"] .task.is-done .status { border-radius: 4px; }
+html[data-style="rude"] .status path { stroke: var(--bg); }
+html[data-style="rude"] .task.is-done .status { border-radius: 4px; }
 /* Ровные углы везде */
-html[data-style="valise"] :is(.btn, .add-btn, .freq-btn, .once-date, .cal, .del-sheet, .toast, .h-list, .banner, .hint,
+html[data-style="rude"] :is(.btn, .add-btn, .freq-btn, .once-date, .cal, .del-sheet, .toast, .h-list, .banner, .hint,
   .card, .field input, .field select, .field textarea, .view-edit, .chip span, .segmented, .seg-thumb, .swatch-preview,
   .wheel, .goal-row, .task-goal, .day-stack-card, .sync-input, .tab) { border-radius: 6px; }
-html[data-style="valise"] .sheet { border-radius: 10px; }
-html[data-style="valise"] :is(.ds-day, .cal-day, .ds-pill) { border-radius: 6px; }
-html[data-style="valise"] .day-stack::before, html[data-style="valise"] .day-stack::after { border-radius: 0 0 6px 6px; }
+html[data-style="rude"] .sheet { border-radius: 10px; }
+html[data-style="rude"] :is(.ds-day, .cal-day, .ds-pill) { border-radius: 6px; }
+html[data-style="rude"] .day-stack::before, html[data-style="rude"] .day-stack::after { border-radius: 0 0 6px 6px; }
 /* Строгая типографика: плотные заголовки, подписи капслоком */
-html[data-style="valise"] .page-head h1 { letter-spacing: -.03em; font-weight: 800; }
-html[data-style="valise"] :is(.group-title, .up-head .h-sub, .page-date) { letter-spacing: .08em; }
-html[data-style="valise"] .up-head { text-transform: uppercase; font-size: 13px; letter-spacing: .08em; }
-html[data-style="valise"] #view-tasks.is-day-done .is-tomorrow .up-head { font-size: 15px; }
+html[data-style="rude"] .page-head h1 { letter-spacing: -.03em; font-weight: 800; }
+html[data-style="rude"] :is(.group-title, .up-head .h-sub, .page-date) { letter-spacing: .08em; }
+html[data-style="rude"] .up-head { text-transform: uppercase; font-size: 13px; letter-spacing: .08em; }
+html[data-style="rude"] #view-tasks.is-day-done .is-tomorrow .up-head { font-size: 15px; }
 /* Тонкие линии вместо теней и заливок */
-html[data-style="valise"] .task-card { box-shadow: none !important; }
-html[data-style="valise"] .task.is-next .task-card { border-color: var(--text); border-width: 1.5px; }
-html[data-style="valise"] .add-btn { border-style: solid; border-width: 1px; }
-html[data-style="valise"] .hint { background: var(--surface); border: 1px solid var(--card-border); }
-/* Переключатель темы — на два положения */
-#style-control { grid-template-columns: repeat(2, 1fr); }
-#style-control .seg-thumb { width: calc((100% - 6px) / 2); }
+html[data-style="rude"] .task-card { box-shadow: none !important; }
+html[data-style="rude"] .task.is-next .task-card { border-color: var(--text); border-width: 1.5px; }
+html[data-style="rude"] .add-btn { border-style: solid; border-width: 1px; }
+html[data-style="rude"] .hint { background: var(--surface); border: 1px solid var(--card-border); }
+/* Оттенок «Rude» в выборе фона: строгие углы у превью, 5 светлых / 4 тёмных */
+#light-shades { grid-template-columns: repeat(5, 1fr); gap: 8px; }
+#dark-shades { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.swatch.is-strict .swatch-preview, .swatch.is-strict .swatch-card { border-radius: 3px; }
+.swatch.is-strict .swatch-name { font-weight: 700; letter-spacing: .02em; }
+.accents.is-locked { opacity: .35; pointer-events: none; }
 
 /* Сборка стопки: копии карточек едут в отдельном слое */
 .stack-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 .stack-layer .task { list-style: none; }
 .day-stack.is-assembling { visibility: hidden; }
 .day-stack::before, .day-stack::after { transition: opacity .2s ease-out; }
+#light-shades { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#dark-shades { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.swatch { min-width: 0; }
+.swatch-name { max-width: 100%; text-align: center; font-size: 11.5px; line-height: 1.25; overflow-wrap: anywhere; hyphens: auto; }
