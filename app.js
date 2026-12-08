@@ -2997,23 +2997,43 @@ function addDemoData() {
 
 
 /* ================= Page: запись дня =================
- * На каждый день одна запись. Внутри — темы, в каждой теме — дополнения со временем.
- * Дополнение = Note { id, date: "YYYY-MM-DD", topic: "" | название, text, at: ISO (когда написано), updatedAt }.
- * Хранится в IndexedDB и синхронизируется как kind "note". */
+ * На каждый день одна запись — дополнения со временем. В тексте можно писать #хештеги.
+ * Наверху — все хештеги; нажатие показывает все дополнения с этим хештегом за все дни,
+ * и новое дополнение, написанное там, получает этот хештег само.
+ * Дополнение = Note { id, date: "YYYY-MM-DD", text, at: ISO (когда написано), updatedAt }. */
+const TAG_RE = /#[\p{L}\p{N}_-]+/gu;
 const Page = {
   date: dateKey(),
-  topic: "",                 // выбранная тема для нового дополнения
-  extraTopics: new Map(),    // date → темы, созданные, но ещё без дополнений
+  tag: null,                 // выбранный хештег (в нижнем регистре, с #) или null
   editing: null,
 
-  notesOn(key) {
-    return Store.data.notes.filter(n => n.date === key && !n.deleted).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  tagsOf(text) { return [...new Set((String(text).match(TAG_RE) || []).map(t => t.toLowerCase()))]; },
+  live() { return Store.data.notes.filter(n => !n.deleted); },
+  byTime(a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; },
+  notesOn(key) { return this.live().filter(n => n.date === key).sort(this.byTime); },
+  // Все хештеги: часто используемые и свежие — первыми.
+  allTags() {
+    const m = new Map();
+    for (const n of this.live()) for (const t of this.tagsOf(n.text)) {
+      const x = m.get(t) || { tag: t, count: 0, last: "" };
+      x.count++; if (n.at > x.last) x.last = n.at;
+      m.set(t, x);
+    }
+    return [...m.values()].sort((a, b) => b.last.localeCompare(a.last) || b.count - a.count);
   },
-  topicsOn(key) {
-    const t = [];
-    for (const n of this.notesOn(key)) if (!t.includes(n.topic)) t.push(n.topic);
-    for (const x of this.extraTopics.get(key) || []) if (!t.includes(x)) t.push(x);
-    return t;
+
+  // Перенос: темы из первой версии Page становятся хештегами.
+  migrate() {
+    let changed = false;
+    for (const n of Store.data.notes) {
+      if (n.topic) {
+        const t = "#" + n.topic.trim().toLowerCase().replace(/\s+/g, "_");
+        if (!this.tagsOf(n.text).includes(t)) n.text = `${n.text} ${t}`;
+        changed = true;
+      }
+      if ("topic" in n) { delete n.topic; changed = true; }
+    }
+    if (changed) Store.save();
   },
 
   setup() {
@@ -3030,17 +3050,19 @@ const Page = {
     const body = $("pg-body");
     body.addEventListener("touchstart", e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; on = true; }, { passive: true });
     body.addEventListener("touchend", e => {
-      if (!on) return; on = false;
+      if (!on || this.tag) return; on = false;
       const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
       if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) this.go(dx < 0 ? 1 : -1);
     }, { passive: true });
+    // Нажатие на #хештег в тексте — открыть его.
+    body.addEventListener("click", e => {
+      const t = e.target.closest(".pg-tag-inline");
+      if (t) { e.stopPropagation(); this.setTag(t.dataset.tag); }
+    }, true);
 
     $("note-cancel").addEventListener("click", () => $("note-dialog").close());
     $("note-save").addEventListener("click", () => this.saveEdit());
     $("note-delete").addEventListener("click", () => this.deleteEdit());
-    $("topic-cancel").addEventListener("click", () => $("topic-dialog").close());
-    $("topic-save").addEventListener("click", () => this.addTopic());
-    $("topic-form").addEventListener("submit", e => { e.preventDefault(); this.addTopic(); });
   },
 
   go(step) {
@@ -3053,43 +3075,88 @@ const Page = {
     if (prefersReducedMotion()) return;
     document.getElementById("pg-body").animate([{ transform: "none" }, { transform: `translateX(${-step * 10}px)` }, { transform: "none" }], { duration: 260, easing: "ease-out" });
   },
+  setTag(tag) {
+    this.tag = tag && tag !== this.tag ? tag : null;
+    this.render("fade");
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  },
+
+  // Текст с подсвеченными #хештегами (нажимаются).
+  richText(text) {
+    const span = el("span", "pg-text");
+    let last = 0;
+    for (const m of String(text).matchAll(TAG_RE)) {
+      span.append(text.slice(last, m.index));
+      const t = el("span", "pg-tag-inline", m[0]);
+      t.dataset.tag = m[0].toLowerCase();
+      span.append(t);
+      last = m.index + m[0].length;
+    }
+    span.append(text.slice(last));
+    return span;
+  },
+
+  renderTags() {
+    const box = document.getElementById("pg-tags");
+    const tags = this.allTags();
+    box.hidden = !tags.length && !this.tag;
+    const chip = (label, active, onClick, cls = "") => {
+      const b = el("button", `pg-chip ${cls}`.trim(), label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(active));
+      b.addEventListener("click", onClick);
+      return b;
+    };
+    const items = [chip("Все записи", !this.tag, () => this.setTag(null))];
+    for (const t of tags) items.push(chip(t.tag, this.tag === t.tag, () => this.setTag(t.tag)));
+    if (this.tag && !tags.some(t => t.tag === this.tag)) items.push(chip(this.tag, true, () => this.setTag(null)));
+    box.replaceChildren(...items);
+    const act = box.querySelector('[aria-pressed="true"]');
+    if (act) box.scrollLeft = Math.max(0, act.offsetLeft - 16);
+  },
 
   // dir: 1 / -1 — листаем на день вперёд/назад, "fade" — просто сменить.
   render(dir) {
     if (!Store.data) return;
     const $ = id => document.getElementById(id);
-    const today = dateKey(), d = parseDateKey(this.date);
-    const yest = dateKey(addDays(new Date(), -1));
-    $("pg-title").textContent = this.date === today ? "Сегодня" : this.date === yest ? "Вчера"
-      : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
-    $("pg-weekday").textContent = d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
-    $("pg-next").disabled = this.date >= today;
-    $("pg-today").hidden = this.date === today;
-
-    const notes = this.notesOn(this.date), topics = this.topicsOn(this.date);
-    if (!topics.includes(this.topic) && this.topic !== "") this.topic = "";
+    const today = dateKey();
+    this.renderTags();
+    $("pg-nav").hidden = !!this.tag;
     const body = $("pg-body");
     const frag = [];
-    if (!notes.length && !topics.length) {
-      frag.push(el("p", "pg-empty", this.date === today ? "Запись дня пока пуста. Напишите первое дополнение ниже." : "В этот день записей нет."));
-    }
-    for (const topic of topics) {
-      const sec = el("section", "pg-topic");
-      const head = el("div", "pg-topic-head");
-      head.append(el("span", null, topic || "Без темы"));
-      const plus = el("button", "pg-topic-add", "+");
-      plus.type = "button";
-      plus.setAttribute("aria-label", `Дополнить «${topic || "Без темы"}»`);
-      plus.addEventListener("click", () => { this.topic = topic; this.renderTopics(); document.getElementById("pg-input").focus(); });
-      head.append(plus);
-      const list = el("ul", "pg-list card");
-      for (const n of notes.filter(x => x.topic === topic)) list.append(this.noteRow(n));
-      sec.append(head);
-      if (list.children.length) sec.append(list);
-      frag.push(sec);
+    if (this.tag) {
+      const notes = this.live().filter(n => this.tagsOf(n.text).includes(this.tag)).sort((a, b) => this.byTime(b, a));
+      $("pg-title").textContent = this.tag;
+      const k = notes.length, w = k % 10 === 1 && k % 100 !== 11 ? "дополнение" : [2, 3, 4].includes(k % 10) && ![12, 13, 14].includes(k % 100) ? "дополнения" : "дополнений";
+      $("pg-weekday").textContent = `${k} ${w}`;
+      if (!notes.length) frag.push(el("p", "pg-empty", "С этим хештегом пока ничего нет. Напишите ниже — хештег добавится сам."));
+      // По дням, новые сверху.
+      let cur = null, list = null;
+      for (const n of notes) {
+        if (n.date !== cur) {
+          cur = n.date;
+          const head = el("button", "pg-day-head", this.dayLabel(n.date));
+          head.type = "button";
+          head.addEventListener("click", () => { this.tag = null; this.date = n.date; this.render("fade"); });
+          list = el("ul", "pg-list card");
+          frag.push(head, list);
+        }
+        list.append(this.noteRow(n));
+      }
+      $("pg-hint").textContent = `Попадёт в запись за сегодня с ${this.tag}`;
+    } else {
+      const d = parseDateKey(this.date), yest = dateKey(addDays(new Date(), -1));
+      $("pg-title").textContent = this.date === today ? "Сегодня" : this.date === yest ? "Вчера"
+        : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+      $("pg-weekday").textContent = d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+      $("pg-next").disabled = this.date >= today;
+      $("pg-today").hidden = this.date === today;
+      const notes = this.notesOn(this.date);
+      if (!notes.length) frag.push(el("p", "pg-empty", this.date === today ? "Запись дня пока пуста. Напишите первое дополнение ниже." : "В этот день записей нет."));
+      else { const list = el("ul", "pg-list card"); notes.forEach(n => list.append(this.noteRow(n))); frag.push(list); }
+      $("pg-hint").textContent = this.date === today ? "" : "Дополнение к записи за этот день";
     }
     body.replaceChildren(...frag);
-    this.renderTopics();
     if (dir && !prefersReducedMotion()) {
       const x = dir === "fade" ? 0 : dir * 24;
       body.animate([{ opacity: 0, transform: `translate3d(${x}px,0,0)` }, { opacity: 1, transform: "none" }],
@@ -3097,62 +3164,34 @@ const Page = {
     }
   },
 
+  dayLabel(key) {
+    const d = parseDateKey(key), today = dateKey(), yest = dateKey(addDays(new Date(), -1));
+    if (key === today) return "Сегодня";
+    if (key === yest) return "Вчера";
+    return d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "long", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+  },
+
   noteRow(n) {
     const li = el("li", "pg-note");
     li.dataset.id = n.id;
     li.tabIndex = 0;
-    li.append(el("span", "pg-time", new Date(n.at).toTimeString().slice(0, 5)), el("span", "pg-text", n.text));
+    li.append(el("span", "pg-time", new Date(n.at).toTimeString().slice(0, 5)), this.richText(n.text));
     li.addEventListener("click", () => this.edit(n.id));
     li.addEventListener("keydown", e => { if (e.key === "Enter") this.edit(n.id); });
     return li;
   },
 
-  renderTopics() {
-    const box = document.getElementById("pg-topics");
-    const topics = this.topicsOn(this.date);
-    if (!topics.includes("")) topics.unshift("");
-    const chips = topics.map(t => {
-      const b = el("button", "pg-chip", t || "Без темы");
-      b.type = "button";
-      b.setAttribute("role", "radio");
-      b.setAttribute("aria-checked", String(t === this.topic));
-      b.addEventListener("click", () => { this.topic = t; this.renderTopics(); });
-      return b;
-    });
-    const add = el("button", "pg-chip is-new", "+ тема");
-    add.type = "button";
-    add.addEventListener("click", () => {
-      document.getElementById("topic-name").value = "";
-      document.getElementById("topic-dialog").showModal();
-      document.getElementById("topic-name").focus();
-    });
-    box.replaceChildren(...chips, add);
-    document.getElementById("pg-hint").textContent = this.date === dateKey() ? "" : "Дополнение к записи за этот день";
-  },
-
-  addTopic() {
-    const name = document.getElementById("topic-name").value.trim().replace(/\s+/g, " ");
-    if (!name) { document.getElementById("topic-name").focus(); return; }
-    const list = this.extraTopics.get(this.date) || [];
-    if (!list.includes(name)) list.push(name);
-    this.extraTopics.set(this.date, list);
-    this.topic = name;
-    document.getElementById("topic-dialog").close();
-    this.render();
-    document.getElementById("pg-input").focus({ preventScroll: true });
-  },
-
   add() {
     const input = document.getElementById("pg-input");
-    const text = input.value.trim();
+    let text = input.value.trim();
     if (!text) { input.focus(); return; }
-    // Время — текущее; для прошлого дня тоже «сейчас», чтобы было видно, когда дописано.
-    const n = { id: uid(), date: this.date, topic: this.topic, text, at: new Date().toISOString() };
+    // Внутри хештега — запись за сегодня, хештег добавляется сам, если его нет в тексте.
+    const date = this.tag ? dateKey() : this.date;
+    if (this.tag && !this.tagsOf(text).includes(this.tag)) text = `${text} ${this.tag}`;
+    const n = { id: uid(), date, text, at: new Date().toISOString() };
     Store.data.notes.push(n);
     Store.save();
     input.value = "";
-    const extra = this.extraTopics.get(this.date);
-    if (extra) this.extraTopics.set(this.date, extra.filter(t => t !== n.topic));
     this.render();
     const row = document.querySelector(`#pg-body .pg-note[data-id="${CSS.escape(n.id)}"]`);
     if (row && !prefersReducedMotion()) row.animate([{ opacity: 0, transform: "translate3d(0,8px,0)" }, { opacity: 1, transform: "none" }],
@@ -3164,8 +3203,7 @@ const Page = {
     if (!n) return;
     this.editing = id;
     const at = new Date(n.at);
-    document.getElementById("note-meta").textContent = `Добавлено ${at.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} в ${at.toTimeString().slice(0, 5)}`;
-    document.getElementById("note-topic").value = n.topic;
+    document.getElementById("note-meta").textContent = `Запись за ${this.dayLabel(n.date).toLowerCase()} · добавлено ${at.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} в ${at.toTimeString().slice(0, 5)}`;
     document.getElementById("note-text").value = n.text;
     document.getElementById("note-dialog").showModal();
     document.getElementById("note-title").focus({ preventScroll: true });
@@ -3176,7 +3214,6 @@ const Page = {
     if (!n) return;
     if (!text) { document.getElementById("note-text").focus(); return; }
     n.text = text;
-    n.topic = document.getElementById("note-topic").value.trim().replace(/\s+/g, " ");
     Store.save();
     document.getElementById("note-dialog").close();
     this.render();
@@ -3196,6 +3233,7 @@ const Page = {
 
   // Открыть день и подсветить дополнение (из поиска).
   open(date, noteId) {
+    this.tag = null;
     this.date = date > dateKey() ? dateKey() : date;
     const tab = document.querySelector('.tab[data-view="page"]');
     if (!tab.classList.contains("is-active")) tab.click();
@@ -3257,10 +3295,10 @@ const Search = {
     const LIMIT = 40;
     const groups = [];
     // Записи дня
-    const notes = Store.data.notes.filter(n => !n.deleted && (this.norm(n.text).includes(q) || this.norm(n.topic).includes(q)))
+    const notes = Store.data.notes.filter(n => !n.deleted && this.norm(n.text).includes(q))
       .sort((a, b) => (a.at > b.at ? -1 : 1));
     if (notes.length) groups.push(["Записи", notes.slice(0, LIMIT).map(n =>
-      this.item(`${this.humanDate(n.date)} · ${new Date(n.at).toTimeString().slice(0, 5)}${n.topic ? " · " + n.topic : ""}`, n.text, q, () => Page.open(n.date, n.id)))]);
+      this.item(`${this.humanDate(n.date)} · ${new Date(n.at).toTimeString().slice(0, 5)}`, n.text, q, () => Page.open(n.date, n.id)))]);
     // Выводы и комментарии
     const occ = [];
     for (const o of Store.data.occurrences) {
@@ -3305,6 +3343,7 @@ Page.setup();
 Search.setup();
 Store.ready = Store.load().then(() => {
   closePastDays();
+  Page.migrate();
   render();
   checkReminders();
   Page.render();

@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612081440">
+  <link rel="stylesheet" href="style.css?v=202612081532">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -97,15 +97,15 @@
         </div>
         <button type="button" class="icon-btn search-open" aria-label="Поиск"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg></button>
       </header>
-      <div class="pg-nav">
+      <div class="pg-tags" id="pg-tags" aria-label="Хештеги"></div>
+      <div class="pg-nav" id="pg-nav">
         <button type="button" class="ds-arrow" id="pg-prev" aria-label="Предыдущий день">‹</button>
         <button type="button" class="link-btn" id="pg-today" hidden>К сегодня</button>
         <button type="button" class="ds-arrow" id="pg-next" aria-label="Следующий день">›</button>
       </div>
       <div id="pg-body"></div>
       <div class="pg-compose card">
-        <div class="pg-topics" id="pg-topics" role="radiogroup" aria-label="Тема"></div>
-        <textarea id="pg-input" rows="3" maxlength="5000" placeholder="Что нового?"></textarea>
+        <textarea id="pg-input" rows="3" maxlength="5000" placeholder="Что нового? Можно добавить #тег"></textarea>
         <div class="pg-compose-foot">
           <span class="pg-hint" id="pg-hint"></span>
           <button type="button" class="btn primary small" id="pg-add">Добавить</button>
@@ -408,10 +408,6 @@
       <h2 id="note-title" tabindex="-1">Дополнение</h2>
       <p class="dialog-note" id="note-meta"></p>
       <label class="field">
-        <span>Тема</span>
-        <input type="text" id="note-topic" maxlength="60" placeholder="Без темы" autocomplete="off">
-      </label>
-      <label class="field">
         <span>Текст</span>
         <textarea id="note-text" rows="5" maxlength="5000"></textarea>
       </label>
@@ -420,21 +416,6 @@
         <span class="spacer"></span>
         <button type="button" class="btn" id="note-cancel">Отмена</button>
         <button type="button" class="btn primary" id="note-save">Сохранить</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog class="sheet" id="topic-dialog" aria-labelledby="topic-title">
-    <form method="dialog" id="topic-form">
-      <h2 id="topic-title" tabindex="-1">Новая тема</h2>
-      <label class="field">
-        <span>Название</span>
-        <input type="text" id="topic-name" maxlength="60" placeholder="Например: Работа" autocomplete="off">
-      </label>
-      <div class="actions">
-        <span class="spacer"></span>
-        <button type="button" class="btn" id="topic-cancel">Отмена</button>
-        <button type="button" class="btn primary" id="topic-save">Добавить</button>
       </div>
     </form>
   </dialog>
@@ -451,8 +432,8 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="config.js?v=202612081440"></script>
-  <script src="app.js?v=202612081440"></script>
-  <script src="sync.js?v=202612081440"></script>
+  <script src="config.js?v=202612081532"></script>
+  <script src="app.js?v=202612081532"></script>
+  <script src="sync.js?v=202612081532"></script>
 </body>
 </html>

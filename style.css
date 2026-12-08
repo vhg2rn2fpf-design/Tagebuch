@@ -1248,3 +1248,22 @@ html[data-style="rude"] .sr-text mark { background: var(--accent); color: var(--
   .search-sheet { width: min(620px, 92vw); }
 }
 #search-input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+
+/* Page: хештеги */
+.pg-tags {
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  margin: -4px -16px 12px; padding: 2px 16px; scroll-padding: 0 16px;
+}
+.pg-tags::-webkit-scrollbar { display: none; }
+.pg-tags .pg-chip { flex: 0 0 auto; white-space: nowrap; }
+.pg-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+html[data-style="rude"] .pg-chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.pg-tag-inline { color: var(--accent); font-weight: 500; cursor: pointer; border-radius: 4px; }
+.pg-tag-inline:hover { text-decoration: underline; }
+.pg-day-head {
+  display: block; margin: 16px 4px 6px; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+}
+.pg-day-head:first-child { margin-top: 0; }
+.pg-day-head:hover { color: var(--accent); }
+@media (min-width: 768px) { .pg-tags { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; flex-wrap: wrap; overflow: visible; } }
