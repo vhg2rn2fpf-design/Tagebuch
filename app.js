@@ -347,6 +347,24 @@ function playFlip(list, before, addedId) {
   }
 }
 
+// Всё, что ниже списка (кнопка «новая задача», завтра, вчера), — тоже плавно, вместе с карточками.
+function snapshotBelow() {
+  return [document.getElementById("add-btn"), ...document.querySelectorAll("#upcoming .up-day")]
+    .map(e => [DayStack.belowKey(e), e.getBoundingClientRect().top + scrollY]);
+}
+function playBelow(before, added) {
+  if (!before) return;
+  const map = new Map(before);
+  const els = [document.getElementById("add-btn"), ...document.querySelectorAll("#upcoming .up-day")];
+  els.forEach(e => {
+    const old = map.get(DayStack.belowKey(e));
+    if (old == null) return;
+    const dy = old - (e.getBoundingClientRect().top + scrollY);
+    if (Math.abs(dy) > .5) e.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: "translate3d(0,0,0)" }],
+      { duration: added ? 700 : 380, delay: added ? 250 : 0, easing: "cubic-bezier(.25, .9, .3, 1)", fill: "backwards" });
+  });
+}
+
 function statusOf(t, date) {
   const o = Store.findOccurrence(t.id, date);
   return o ? o.status : "planned";
@@ -614,8 +632,9 @@ function render() {
     now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
 
   const list = document.getElementById("task-list");
-  const animate = (flash.added || flash.done || flash.started) && !prefersReducedMotion();
+  const animate = (flash.added || flash.done || flash.started || flash.undone) && !prefersReducedMotion();
   const before = animate ? snapshotRows(list) : null;
+  const belowBefore = animate ? snapshotBelow() : null;
   const tasks = todayTasks();
   const next = tasks.find(t => statusOf(t, date) === "planned" && toMinutes(t.startTime) >= nowMin);
 
@@ -674,9 +693,9 @@ function render() {
     .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
   if (yRows.length) daySection(yKey, yRows.map(t => taskRow(t, { date: yKey, isNext: false, withSwipe: false, past: true })), "is-yesterday");
 
-  if (before) playFlip(list, before, flash.added);
+  if (before) { playFlip(list, before, flash.added); playBelow(belowBefore, !!flash.added); }
   if (!document.getElementById("view-history").hidden) renderHistory();
-  flash.added = flash.done = flash.started = null;
+  flash.added = flash.done = flash.started = flash.undone = null;
 }
 
 // Выполненная задача: только просмотр — вывод и комментарий, без редактирования.
@@ -1253,7 +1272,10 @@ function undoTask(taskId) {
   Store.save();
   // Обратная анимация: зачёркивание уходит, галочка «стирается», кружок гаснет, карточка светлеет.
   const row = document.querySelector(`#task-list .task[data-id="${CSS.escape(taskId)}"]`);
+  const bar = document.querySelector("#task-list .day-stack-bar");
+  if (bar && !prefersReducedMotion()) bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 / animRate(), fill: "forwards" });
   const after = () => {
+    flash.undone = taskId;
     render();
     toast("Задача снова в плане.");
     const nr = document.querySelector(`#task-list .task[data-id="${CSS.escape(taskId)}"] .task-card`);
@@ -1351,10 +1373,15 @@ const DayStack = {
   EASE: "cubic-bezier(.32, .72, 0, 1)",
 
   // То, что ниже списка (кнопка «Новая задача», завтра, вчера), едет одновременно со стопкой.
+  // После render() блоки «завтра/вчера» — новые элементы, поэтому сопоставляем по ключу, а не по ссылке.
   belowEls() { return [document.getElementById("add-btn"), ...document.querySelectorAll("#upcoming .up-day")]; },
-  flipFrom(els, before, dur) {
-    els.forEach((e, i) => {
-      const dy = before[i] - e.getBoundingClientRect().top;
+  belowKey(e) { return e.id || (e.classList.contains("is-tomorrow") ? "tomorrow" : e.classList.contains("is-yesterday") ? "yesterday" : e.className); },
+  snapBelow() { return new Map(this.belowEls().map(e => [this.belowKey(e), e.getBoundingClientRect().top])); },
+  flipFrom(_unused, before, dur) {
+    this.belowEls().forEach(e => {
+      const old = before.get(this.belowKey(e));
+      if (old == null) return;
+      const dy = old - e.getBoundingClientRect().top;
       if (Math.abs(dy) > .5) e.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: "translate3d(0,0,0)" }],
         { duration: dur, easing: this.EASE });
     });
@@ -1393,7 +1420,7 @@ const DayStack = {
     const r = animRate(), dur = this.DUR / r;
     const layer = this.overlay();
     const clones = rows.map((row, i) => this.cloneAt(layer, row, rows.length - i));
-    const below = this.belowEls(), before = below.map(e => e.getBoundingClientRect().top);
+    const below = null, before = this.snapBelow();
     render();                                              // конечный вид: стопка
     const stack = list.querySelector(".day-stack");
     const card = stack.querySelector(".day-stack-card");
@@ -1411,17 +1438,25 @@ const DayStack = {
         { transform: `translate3d(0,${ty}px,0) scaleX(${sx})`, opacity: 1 }],
         { duration: dur, easing: this.EASE, fill: "forwards" });
       a.onfinish = () => { if (--left === 0) arrived(); };
-      // У нижних карточек текст гаснет по пути — под верхней видны только края.
-      if (i > 0) c.querySelectorAll(".task-card > *").forEach(x => x.animate([{ opacity: 1 }, { opacity: 0 }],
+      // У нижних карточек текст гаснет по пути; при «Свернуть» — и у верхней, чтобы к концу движения стопка была готова.
+      if (i > 0 || !finale) c.querySelectorAll(".task-card > *").forEach(x => x.animate([{ opacity: 1 }, { opacity: 0 }],
         { duration: dur * .45, easing: "ease-out", fill: "forwards" }));
     });
     const arrived = () => {
       // Копии на месте — показываем стопку под ними и плавно убираем копии.
       stack.classList.remove("is-assembling");
       if (finale) { body.style.opacity = "0"; chev.style.opacity = "0"; star.style.opacity = "0"; }
-      const fade = finale ? 280 / r : 180 / r;
+      const fade = 280 / r;
       // Нижние копии совпадают с краями стопки — убираем сразу; у верхней сначала гаснет текст, потом сама карточка.
       clones.slice(1).forEach(({ c }) => c.remove());
+      if (!finale) {
+        // «Свернуть»: текст уже погас по пути — сразу показываем стопку, её надпись проявляется быстро.
+        layer.remove();
+        body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 / r, easing: "ease-out" });
+        chev.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 / r, easing: "ease-out" });
+        star.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "none" }], { duration: 240 / r, easing: "ease-out" });
+        return;
+      }
       const top = clones[0].c;
       top.querySelectorAll(".task-card > *").forEach(x => x.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fade, easing: "ease-in", fill: "forwards" }));
       top.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140 / r, delay: fade, fill: "forwards" });
@@ -1450,7 +1485,7 @@ const DayStack = {
     if (prefersReducedMotion()) { render(); return; }
     const r = animRate(), dur = this.DUR / r;
     const sr = list.querySelector(".day-stack-card").getBoundingClientRect();
-    const below = this.belowEls(), before = below.map(e => e.getBoundingClientRect().top);
+    const below = null, before = this.snapBelow();
     render();
     this.flipFrom(below, before, dur);
     const rows = [...list.querySelectorAll(":scope > .task")];

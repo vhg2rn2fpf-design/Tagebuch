@@ -1150,3 +1150,4 @@ html[data-style="rude"] .hint { background: var(--surface); border: 1px solid va
 #dark-shades { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .swatch { min-width: 0; }
 .swatch-name { max-width: 100%; text-align: center; font-size: 11.5px; line-height: 1.25; overflow-wrap: anywhere; hyphens: auto; }
+.up-head { transition: color .35s, font-size .35s; }
