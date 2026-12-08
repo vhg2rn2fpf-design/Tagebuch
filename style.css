@@ -1267,3 +1267,13 @@ html[data-style="rude"] .pg-chip[aria-pressed="true"] { background: var(--accent
 .pg-day-head:first-child { margin-top: 0; }
 .pg-day-head:hover { color: var(--accent); }
 @media (min-width: 768px) { .pg-tags { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; flex-wrap: wrap; overflow: visible; } }
+.head-btns { display: flex; gap: 8px; }
+.icon-btn.is-on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.pg-cal { margin: -4px 0 14px; background: var(--surface); border-color: var(--card-border); }
+.cal-day.has-dot { position: relative; }
+.cal-day.has-dot::after {
+  content: ""; position: absolute; left: 50%; bottom: 5px; width: 4px; height: 4px; margin-left: -2px;
+  border-radius: 50%; background: var(--accent);
+}
+.cal-day.is-selected.has-dot::after { background: var(--on-accent); }
+@media (min-width: 768px) { .pg-cal { max-width: 380px; } }

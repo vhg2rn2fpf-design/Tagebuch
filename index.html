@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612081532">
+  <link rel="stylesheet" href="style.css?v=202612081534">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -95,8 +95,20 @@
           <p class="page-date" id="pg-weekday"></p>
           <h1 id="pg-title">Сегодня</h1>
         </div>
-        <button type="button" class="icon-btn search-open" aria-label="Поиск"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg></button>
+        <div class="head-btns">
+          <button type="button" class="icon-btn" id="pg-cal-btn" aria-label="Календарь" aria-expanded="false"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg></button>
+          <button type="button" class="icon-btn search-open" aria-label="Поиск"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg></button>
+        </div>
       </header>
+      <div class="cal pg-cal" id="pg-cal" hidden>
+        <div class="cal-head">
+          <button type="button" class="cal-nav" id="pg-cal-prev" aria-label="Предыдущий месяц">‹</button>
+          <span class="cal-title" id="pg-cal-title"></span>
+          <button type="button" class="cal-nav" id="pg-cal-next" aria-label="Следующий месяц">›</button>
+        </div>
+        <div class="cal-week"><span>пн</span><span>вт</span><span>ср</span><span>чт</span><span>пт</span><span>сб</span><span>вс</span></div>
+        <div class="cal-grid" id="pg-cal-grid"></div>
+      </div>
       <div class="pg-tags" id="pg-tags" aria-label="Хештеги"></div>
       <div class="pg-nav" id="pg-nav">
         <button type="button" class="ds-arrow" id="pg-prev" aria-label="Предыдущий день">‹</button>
@@ -432,8 +444,8 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="config.js?v=202612081532"></script>
-  <script src="app.js?v=202612081532"></script>
-  <script src="sync.js?v=202612081532"></script>
+  <script src="config.js?v=202612081534"></script>
+  <script src="app.js?v=202612081534"></script>
+  <script src="sync.js?v=202612081534"></script>
 </body>
 </html>
