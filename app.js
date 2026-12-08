@@ -417,8 +417,8 @@ function taskRow(t, { date, isNext, withSwipe, past = false }) {
   body.append(meta);
   {
     const o = Store.findOccurrence(t.id, date);
-    const note = status === "done" && o && o.conclusion ? ["Вывод: ", o.conclusion]
-      : o && o.comment ? [Settings.data.emoji ? "💬 " : "Заметка: ", o.comment] : null;
+    // Вывод на главном экране не показываем (карточка меняла высоту и дёргалась) — он есть в истории и по нажатию.
+    const note = status !== "done" && o && o.comment ? [Settings.data.emoji ? "💬 " : "Заметка: ", o.comment] : null;
     if (note) {
       const p = el("p", "task-note");
       p.append(el("span", "lbl", note[0]), document.createTextNode(note[1]));
@@ -1391,7 +1391,6 @@ const DayStack = {
       const card = stack.querySelector(".day-stack-card");
       // Высота верхней карточки плавно переходит в высоту стопки.
       if (firstH) card.animate([{ height: firstH + "px" }, { height: card.offsetHeight + "px" }], { duration: 320 / r, easing: "cubic-bezier(.16, 1, .3, 1)" });
-      stack.classList.add("edges-in");
       if (!finale) return;
       const body = stack.querySelector(".day-stack-body"), chev = stack.querySelector(".day-stack-chev"), star = stack.querySelector(".day-stack-star");
       body.animate([{ opacity: 0, transform: "translate3d(0,4px,0)" }, { opacity: 1, transform: "none" }],
@@ -1414,32 +1413,40 @@ const DayStack = {
     if (prefersReducedMotion() || !rows.length) return finish();
     const r = animRate();
     if (bar) bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 / r, fill: "forwards" });
-    const top = rows[0].getBoundingClientRect().top;
-    rows.forEach((row, i) => { row.style.position = "relative"; row.style.zIndex = String(rows.length - i); });
+    // Все карточки поднимаются одновременно, одним движением и без масштабирования — ровно.
+    // Верхняя — сверху (z-index), две следующие встают под неё с выглядывающими краями 6/12 px, остальные — прямо за ней.
+    const top = rows[0].getBoundingClientRect().top, h0 = rows[0].offsetHeight;
+    const dur = 520 / r, ease = "cubic-bezier(.45, 0, .2, 1)";
+    rows.forEach((row, i) => {
+      row.style.position = "relative";
+      row.style.zIndex = String(rows.length - i);
+      row.style.willChange = "transform";
+      const card = row.querySelector(".task-card");
+      row.classList.remove("anim-done");
+      card.getAnimations().forEach(a => a.cancel());
+      card.style.opacity = "1";                          // не просвечивать друг через друга
+      if (i > 0) [...card.children].forEach(c => { c.style.transition = `opacity ${220 / r}ms ease-out`; c.style.opacity = "0"; });
+    });
+    rows[0].querySelector(".task-card").style.boxShadow = "0 1px 0 rgb(0 0 0 / .02)";
     let left = rows.length;
     const done = () => {
       if (--left) return;
       if (!finale) return finish();
-      // Сложились — текст верхней карточки гаснет, потом подменяем её стопкой.
-      const content = [...rows[0].querySelectorAll(".task-card > *")];
-      let n = content.length;
-      if (!n) return finish();
-      content.forEach(c => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260 / r, easing: "ease-in", fill: "forwards" })
-        .onfinish = () => { if (--n === 0) finish(); });
+      // Сложились — текст верхней карточки гаснет одним движением, потом её сменяет стопка.
+      const content = rows[0].querySelector(".task-card");
+      const kids = [...content.children];
+      kids.forEach(c => { c.style.transition = `opacity ${240 / r}ms ease-in`; c.style.opacity = "0"; });
+      setTimeout(finish, 260 / r);
     };
+    const W = rows[0].offsetWidth;
     rows.forEach((row, i) => {
       const k = Math.min(i, 2);
-      const h0 = rows[0].offsetHeight, hi = row.offsetHeight;
-      // Нижние уходят под верхнюю: их низ выглядывает на 6/12 px, ширина чуть меньше.
-      const dy = top - row.getBoundingClientRect().top + (h0 - hi) + k * 6;
-      row.animate([
-        { transform: "translate3d(0,0,0)", opacity: 1 },
-        { transform: `translate3d(0,${dy}px,0) scale(${1 - k * 0.035})`, opacity: i > 2 ? 0 : 1 },
-      ], { duration: 560 / r, delay: i * 40 / r, easing: "cubic-bezier(.5, 0, .2, 1)", fill: "forwards" }).onfinish = done;
-      // Карточки становятся непрозрачными (чтобы не просвечивали), у нижних гаснет содержимое — видны только края.
-      const card = row.querySelector(".task-card");
-      card.animate([{ opacity: getComputedStyle(card).opacity }, { opacity: 1 }], { duration: 200 / r, fill: "forwards" });
-      if (i > 0) [...card.children].forEach(c => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 / r, delay: i * 40 / r, fill: "forwards" }));
+      const dy = top - row.getBoundingClientRect().top + (h0 - row.offsetHeight) + k * 6;
+      // Края — точно как у готовой стопки (уже на 24/48 px и прозрачнее), чтобы подмена была незаметной.
+      const sx = k ? (W - 24 * k) / W : 1;
+      row.animate([{ transform: "translate3d(0,0,0)", opacity: 1 }, { transform: `translate3d(0,${dy}px,0) scaleX(${sx})`, opacity: k === 1 ? .75 : k === 2 ? .45 : 1 }],
+        { duration: dur, easing: ease, fill: "forwards" }).onfinish = done;
+      if (i > 2) row.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur * .6, delay: dur * .4, fill: "forwards" });
     });
   },
 
