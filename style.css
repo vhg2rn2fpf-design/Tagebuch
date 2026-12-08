@@ -899,7 +899,6 @@ html[data-theme="light"] .toast-action { color: color-mix(in srgb, var(--accent)
 .task.is-past .task-card { opacity: .65; cursor: default; }
 .task.is-past.is-done .task-card { cursor: pointer; }
 
-.ds-spacer { flex: 0 0 calc(100% - 60px); }
 
 /* Форма задачи: дата / частота, «Ещё» */
 #once-box { display: flex; gap: 10px; align-items: center; }
@@ -939,3 +938,12 @@ html[data-theme="light"] .toast-action { color: color-mix(in srgb, var(--accent)
 .goal-pick input { width: 18px; height: 18px; accent-color: var(--accent); }
 .goal-pick span:nth-child(2) { flex: 1; min-width: 0; }
 .goal-pick-meta { font-size: 13px; color: var(--muted); }
+
+/* Иконка-шестерёнка (SVG, цвет — как у текста вкладки) */
+.tab-svg { width: 20px; height: 20px; display: block; margin: 0 auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+@media (min-width: 768px) { .tab-svg { width: 18px; height: 18px; } .tab-icon:has(.tab-svg) { display: grid; place-items: center; } }
+
+/* Полоса дат: примагничивается к числам и не уходит дальше конца месяца */
+.date-strip { scroll-snap-type: x mandatory; scroll-padding-inline: 16px; }
+.ds-day { scroll-snap-align: start; }
+@media (min-width: 768px) { .date-strip { scroll-padding-inline: 32px; } }

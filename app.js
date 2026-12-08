@@ -1537,8 +1537,7 @@ function renderDateStrip(firstKey) {
   const minOffset = (first.getFullYear() - new Date().getFullYear()) * 12 + first.getMonth() - new Date().getMonth();
   document.querySelector('.ds-arrow[data-dir="-1"]').disabled = stripMonth <= Math.min(0, minOffset);
   document.querySelector('.ds-arrow[data-dir="1"]').disabled = stripMonth >= 12;
-  // В текущем месяце сегодня — самое левое число (прошлое — прокруткой назад), в других — с начала.
-  strip.append(el("span", "ds-spacer"));
+  // В текущем месяце сегодня — самое левое число (насколько позволяет конец месяца), в других — с начала.
   const t = strip.querySelector(`[data-date="${todayKey}"]`);
   strip.scrollLeft = t ? t.offsetLeft - parseFloat(getComputedStyle(strip).paddingLeft) : 0;
 }
