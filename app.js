@@ -66,12 +66,28 @@ const Store = {
       delete t.goalId;
       migrated = true;
     }
-    if (migrated) this.save();
+    // Id выполнения = задача|дата: так два устройства не создадут два выполнения одного дня.
+    const seen = new Map();
+    for (const o of this.data.occurrences) {
+      const key = occId(o.taskId, o.date);
+      const prev = seen.get(key);
+      if (prev) {                                     // дубль — оставляем более «продвинутый»
+        const rank = x => ({ done: 3, started: 2, skipped: 1, planned: 0 }[x.status] || 0);
+        if (rank(o) > rank(prev)) Object.assign(prev, o, { id: key });
+        o._dup = true; migrated = true;
+        continue;
+      }
+      if (o.id !== key) { o.id = key; migrated = true; }
+      seen.set(key, o);
+    }
+    this.data.occurrences = this.data.occurrences.filter(o => !o._dup);
+    if (migrated) localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
     this.data.lastClosedDate ||= dateKey(addDays(new Date(), -1));
   },
 
   save() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+    if (window.Sync) Sync.track();          // отправить изменения в облако (этап 8)
   },
 
   // --- задачи ---
@@ -100,7 +116,7 @@ const Store = {
     if (!o) {
       const task = this.getTask(taskId);
       o = {
-        id: uid(), taskId, date, status: "planned",
+        id: occId(taskId, date), taskId, date, status: "planned",
         startedAt: null, finishedAt: null,
         timerDuration: task ? task.duration : null,
         conclusion: "", comment: "",
@@ -115,6 +131,8 @@ const Store = {
 };
 
 /* ================= Утилиты ================= */
+
+function occId(taskId, date) { return `${taskId}|${date}`; }
 
 function uid() {
   return (crypto.randomUUID && crypto.randomUUID()) ||

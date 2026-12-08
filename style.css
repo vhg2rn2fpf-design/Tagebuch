@@ -970,3 +970,14 @@ body.goal-dragging { cursor: grabbing; -webkit-user-select: none; user-select: n
 .goal-row.drop-after { box-shadow: 0 3px 0 var(--accent); }
 #goal-tree.drop-root { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: var(--radius); }
 .goal-hint { margin: 16px 4px; font-size: 13px; color: var(--muted); text-align: center; }
+
+/* Аккаунт и синхронизация */
+.sync-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.sync-input {
+  flex: 1; min-width: 160px; height: 44px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px;
+}
+.sync-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.sync-error { margin: 0; padding: 0 16px; min-height: 0; }
+.sync-error:not(:empty) { padding-bottom: 12px; }
+#sync-back { margin-top: 8px; }

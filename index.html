@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612080739">
+  <link rel="stylesheet" href="style.css?v=202612080755">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -144,6 +144,40 @@
           </span>
           <input type="checkbox" class="switch" id="emoji-switch">
         </label>
+      </div>
+
+      <h3 class="group-title">Аккаунт и синхронизация</h3>
+      <div class="card settings" id="sync-card">
+        <div class="setting" id="sync-off">
+          <span class="setting-label">Синхронизация пока не подключена</span>
+          <span class="setting-hint">Данные хранятся только на этом устройстве.</span>
+        </div>
+        <div class="setting" id="sync-login" hidden>
+          <span class="setting-label">Войти, чтобы задачи были на всех устройствах</span>
+          <span class="setting-hint">Пришлём код на почту — пароль не нужен.</span>
+          <div class="sync-row">
+            <input type="email" id="sync-email" class="sync-input" placeholder="почта@пример.ru" autocomplete="email" inputmode="email">
+            <button type="button" class="btn primary" id="sync-send">Получить код</button>
+          </div>
+        </div>
+        <div class="setting" id="sync-codebox" hidden>
+          <span class="setting-label">Код из письма</span>
+          <span class="setting-hint" id="sync-code-note"></span>
+          <div class="sync-row">
+            <input type="text" id="sync-code" class="sync-input" placeholder="123456" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+            <button type="button" class="btn primary" id="sync-verify">Войти</button>
+          </div>
+          <button type="button" class="link-btn" id="sync-back">← другая почта</button>
+        </div>
+        <div class="setting" id="sync-in" hidden>
+          <span class="setting-label">Вы вошли: <span id="sync-user"></span></span>
+          <span class="setting-hint" id="sync-state"></span>
+          <div class="sync-row">
+            <button type="button" class="btn" id="sync-now">Синхронизировать</button>
+            <button type="button" class="btn danger" id="sync-out">Выйти</button>
+          </div>
+        </div>
+        <p class="form-error sync-error" id="sync-error" role="alert"></p>
       </div>
 
       <h3 class="group-title">Уведомления</h3>
@@ -312,6 +346,9 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612080739"></script>
+  <script src="vendor/supabase.js"></script>
+  <script src="config.js?v=202612080755"></script>
+  <script src="app.js?v=202612080755"></script>
+  <script src="sync.js?v=202612080755"></script>
 </body>
 </html>
