@@ -1444,7 +1444,6 @@ const DayStack = {
   },
 
   // Общие параметры движения: одно движение, быстрый старт и мягкая остановка (как в iOS).
-  DUR: 460,
   EASE: "cubic-bezier(.32, .72, 0, 1)",
 
   // То, что ниже списка (кнопка «Новая задача», завтра, вчера), едет одновременно со стопкой.
@@ -1498,7 +1497,11 @@ const DayStack = {
     };
   },
 
-  // Свернуть в стопку. finale = true — после сборки гаснет текст, проявляется «День завершён», мерцает звезда.
+  // Свернуть в стопку (по эталонному видео, одинаково для «Свернуть» и конца дня, телефон и Mac):
+  // 0–380 мс  карточки поднимаются и заходят под верхнюю, текст на них остаётся;
+  // 250–450   текст на карточках гаснет — остаётся пустая стопка;
+  // 450–620   пауза с пустой стопкой;
+  // 620–840   проявляются «День завершён» и звезда.
   collapse(finale = false) {
     const list = document.getElementById("task-list");
     const rows = [...list.querySelectorAll(":scope > .task")];
@@ -1506,69 +1509,40 @@ const DayStack = {
     this.holdOpen = false;
     this.save({ expanded: false });
     if (prefersReducedMotion() || !rows.length) { render(); return; }
-    const r = animRate(), dur = this.DUR / r;
+    const T = this.T, dur = T.move;
     const radius = getComputedStyle(rows[0].querySelector(".task-card")).borderRadius;
     const layer = this.overlay();
     const clones = rows.map((row, i) => this.cloneAt(layer, row, rows.length - i));
-    if (bar) { const b = this.cloneAt(layer, bar, 0); b.c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160 / r, fill: "forwards" }); }
+    if (bar) { const b = this.cloneAt(layer, bar, 0); b.c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out", fill: "forwards" }); }
     const before = this.snapBelow();
-    render();                                              // конечный вид: стопка
+    render();                                              // конечный вид: стопка (пока без надписи)
     const stack = list.querySelector(".day-stack");
     const card = stack.querySelector(".day-stack-card");
-    const body = stack.querySelector(".day-stack-body"), chev = stack.querySelector(".day-stack-chev"), star = stack.querySelector(".day-stack-star");
+    const inner = [stack.querySelector(".day-stack-body"), stack.querySelector(".day-stack-chev"), stack.querySelector(".day-stack-star")];
     this.flipFrom(null, before, dur);
     const sr = card.getBoundingClientRect();
-    if (finale) stack.classList.add("is-assembling");      // финал: стопка появится после сборки
-    else {
-      // «Свернуть»: стопка уже на месте под копиями, её надпись проявляется во второй половине движения.
-      body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur * .5, delay: dur * .45, easing: "ease-out", fill: "backwards" });
-      chev.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur * .5, delay: dur * .45, easing: "ease-out", fill: "backwards" });
-      star.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "none" }], { duration: dur * .5, delay: dur * .5, easing: "ease-out", fill: "backwards" });
-    }
-    let left = clones.length;
+    inner.forEach(x => x.animate([{ opacity: 0 }, { opacity: 1 }],
+      { duration: T.labelIn, delay: T.label + (x.classList.contains("day-stack-star") ? 40 : 0), easing: "ease-out", fill: "backwards" }));
     clones.forEach(({ c, rr }, i) => {
       const p = this.stackPose(i, rr, sr, radius);
       c.animate([{ transform: "translate3d(0,0,0)", clipPath: `inset(0 0 0 0 round ${radius})`, opacity: 1 },
         { transform: `translate3d(0,${p.ty}px,0) scaleX(${p.sx})`, clipPath: p.clip, opacity: p.op }],
-        { duration: dur, easing: this.EASE, fill: "forwards" }).onfinish = () => { if (--left === 0) arrived(); };
-      // Текст гаснет в первой половине пути (у верхней при финале — позже, после сборки).
-      if (i > 0 || !finale) c.querySelectorAll(".task-card > *").forEach(x => x.animate([{ opacity: 1 }, { opacity: 0 }],
-        { duration: dur * .4, easing: "ease-out", fill: "forwards" }));
-      // «Свернуть»: копии тают во второй половине, открывая стопку с надписью.
-      if (!finale) c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur * .35, delay: dur * .5, easing: "ease-in-out", fill: "forwards", composite: "replace" });
+        { duration: dur, easing: this.EASE, fill: "forwards" });
+      c.querySelectorAll(".task-card > *").forEach(x => x.animate([{ opacity: 1 }, { opacity: 0 }],
+        { duration: T.textOut, delay: T.text, easing: "ease-in-out", fill: "both" }));
     });
-    const arrived = () => {
-      if (!finale) { layer.remove(); return; }
-      // Финал: копии совпадают со стопкой — подменяем без шва, гасим текст верхней, затем «День завершён» и звезда.
-      stack.classList.remove("is-assembling");
-      body.style.opacity = "0"; chev.style.opacity = "0"; star.style.opacity = "0";
-      clones.slice(1).forEach(({ c }) => c.remove());
-      const fade = 260 / r;
-      const top = clones[0].c;
-      top.querySelectorAll(".task-card > *").forEach(x => x.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fade, easing: "ease-in", fill: "forwards" }));
-      setTimeout(() => layer.remove(), fade + 20);
-      body.style.opacity = chev.style.opacity = star.style.opacity = "";
-      body.animate([{ opacity: 0, transform: "translate3d(0,3px,0)" }, { opacity: 1, transform: "none" }],
-        { duration: 400 / r, delay: fade, easing: "ease-out", fill: "backwards" });
-      chev.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 / r, delay: fade + 150 / r, fill: "backwards" });
-      // Звезда — мерцанием слева от слов.
-      star.animate([
-        { opacity: 0, transform: "scale(.6)" },
-        { opacity: 1, transform: "scale(1.1)", offset: .25 },
-        { opacity: .3, transform: "scale(.95)", offset: .45 },
-        { opacity: 1, transform: "scale(1.05)", offset: .65 },
-        { opacity: .6, transform: "scale(1)", offset: .8 },
-        { opacity: 1, transform: "scale(1)" },
-      ], { duration: 1000 / r, delay: fade + 300 / r, easing: "ease-in-out", fill: "backwards" });
-    };
+    // Копии к этому моменту совпадают с пустой стопкой пиксель в пиксель — убираем их без шва.
+    setTimeout(() => layer.remove(), T.text + T.textOut + 40);
   },
+  // Тайминги по эталону (30 кадров/с, запись с Mac): одинаковые на всех устройствах.
+  T: { move: 380, text: 250, textOut: 200, label: 620, labelIn: 220 },
 
   // Раскрыть: карточки выезжают из стопки на свои места (обратная геометрия), всё ниже едет вместе с ними.
   expand() {
     this.save({ expanded: true });
     const list = document.getElementById("task-list");
     if (prefersReducedMotion()) { render(); return; }
-    const r = animRate(), dur = this.DUR / r;
+    const dur = this.T.move;
     const sr = list.querySelector(".day-stack-card").getBoundingClientRect();
     const before = this.snapBelow();
     render();
@@ -1584,10 +1558,10 @@ const DayStack = {
         { transform: "translate3d(0,0,0)", clipPath: `inset(0 0 0 0 round ${radius})`, opacity: 1 }],
         { duration: dur, easing: this.EASE }).onfinish = () => { row.style.zIndex = ""; };
       if (i > 0) row.querySelectorAll(".task-card > *").forEach(x => x.animate([{ opacity: 0 }, { opacity: 1 }],
-        { duration: dur * .6, delay: dur * .3, easing: "ease-out", fill: "backwards" }));
+        { duration: 240, delay: dur * .55, easing: "ease-out", fill: "backwards" }));
     });
     const bar = list.querySelector(".day-stack-bar");
-    if (bar) bar.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur, easing: "ease-out" });
+    if (bar) bar.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: dur * .3, easing: "ease-out", fill: "backwards" });
   },
 
   // Последняя задача выполнена: дождаться анимации галочки, потом сложить в стопку.

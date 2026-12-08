@@ -1143,7 +1143,6 @@ html[data-style="rude"] .hint { background: var(--surface); border: 1px solid va
 /* Сборка стопки: копии карточек едут в отдельном слое */
 .stack-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 .stack-layer .task { list-style: none; }
-.day-stack.is-assembling { visibility: hidden; }
 .day-stack::before, .day-stack::after { transition: opacity .2s ease-out; }
 #light-shades { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #dark-shades { grid-template-columns: repeat(3, minmax(0, 1fr)); }
