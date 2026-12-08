@@ -410,6 +410,10 @@ function formatReminder(min) {
   return min > 0 ? emo("🔔", `за ${min} мин`) : "без напоминания";
 }
 
+// Задача с таймером — та, у которой задана длительность. Без неё задача — просто напоминание:
+// свайп вправо сразу отмечает её выполненной (без таймера и без окна вывода).
+const hasTimer = t => Number(t && t.duration) > 0;
+
 function formatDuration(min) {
   if (min < 60) return `${min} мин`;
   const h = Math.floor(min / 60), m = min % 60;
@@ -562,7 +566,8 @@ function taskRow(t, { date, isNext, withSwipe, past = false }) {
   li.dataset.date = date;
   const status = withSwipe || past ? statusOf(t, date) : "planned";
   // Завтрашняя карточка: свайп влево — только «Удалить» (этот день).
-  const skey = withSwipe && date > dateKey() && status === "planned" ? "future" : status;
+  const skey = withSwipe && date > dateKey() && status === "planned" ? "future"
+    : status === "planned" && !hasTimer(t) ? "reminder" : status;
   if (past) li.classList.add("is-past");
   li.dataset.status = status;
   if (status === "done") li.classList.add("is-done");
@@ -594,7 +599,7 @@ function taskRow(t, { date, isNext, withSwipe, past = false }) {
   card.setAttribute("role", "button");
   card.setAttribute("aria-label",
     `${t.title}, ${t.startTime}. ` +
-    (status === "planned" ? "Стрелка вправо — начать, Delete — удалить. " : status === "started" ? "Стрелка влево — завершить. " : "Выполнено. ") +
+    (status === "planned" ? (hasTimer(t) ? "Стрелка вправо — начать, Delete — удалить. " : "Стрелка вправо — отметить выполненной, Delete — удалить. ") : status === "started" ? "Стрелка влево — завершить. " : "Выполнено. ") +
     (status === "done" ? "Enter — посмотреть вывод." : "Enter — изменить."));
 
   const statusNode = el("span", "status");
@@ -607,7 +612,8 @@ function taskRow(t, { date, isNext, withSwipe, past = false }) {
   title.append(el("span", null, t.title));
   body.append(title);
   const meta = el("p", "task-meta");
-  meta.append(el("span", null, formatRepeat(t)), el("span", null, formatDuration(t.duration)));
+  meta.append(el("span", null, formatRepeat(t)));
+  if (hasTimer(t)) meta.append(el("span", null, formatDuration(t.duration)));
   if (t.remindBefore) meta.append(el("span", null, Settings.data.emoji ? `🔔 ${t.remindBefore} мин` : `напомнит за ${t.remindBefore} мин`));
   const goals = (t.goalIds || []).map(id => Store.getGoal(id)).filter(Boolean);
   if (goals.length) {
@@ -671,12 +677,14 @@ function taskRow(t, { date, isNext, withSwipe, past = false }) {
  */
 const SWIPE_ACTIONS = {
   planned: { lead: "start", trail: "delete" },
+  reminder: { lead: "check", trail: "delete" },     // напоминание без таймера
   started: { trail: "finish" },
   done:    { lead: "undo" },
   future:  { trail: "delete" },
 };
 const ACTION_LOOK = {
   start:  ["▶", "Начать"],
+  check:  ["✓", "Выполнено"],
   finish: ["✓", "Завершить"],
   undo:   ["↺", "Вернуть"],
   delete: ["", "Удалить"],
@@ -800,13 +808,14 @@ document.addEventListener("pointerdown", e => {
 function runSwipeAction(li, kind) {
   const id = li.dataset.id;
   if (openRow === li) openRow = null;
-  if (kind === "start") {
-    // Сначала карточка плавно возвращается на место, потом — переход в «идёт» и таймер.
-    if (prefersReducedMotion()) return startTask(id, li);
+  if (kind === "start" || kind === "check") {
+    // Сначала карточка плавно возвращается на место, потом — переход в «идёт» (таймер) или «выполнено».
+    const act = () => kind === "start" ? startTask(id, li) : checkTask(id);
+    if (prefersReducedMotion()) return act();
     closeSwipe(li);
     const card = li.querySelector(".task-card");
     let ran = false;
-    const go = () => { if (!ran) { ran = true; startTask(id, li); } };
+    const go = () => { if (!ran) { ran = true; act(); } };
     // Ждём, пока карточка реально встанет на место (transitionend может прийти от прошлого открытия).
     const t0 = performance.now();
     const wait = () => {
@@ -909,7 +918,8 @@ function render() {
 
 // Выполненная задача: только просмотр — вывод и комментарий, без редактирования.
 function finishedMeta(o) {
-  if (!o.startedAt || !o.finishedAt) return "";
+  if (!o.finishedAt) return "";
+  if (!o.startedAt) return `отмечено в ${new Date(o.finishedAt).toTimeString().slice(0, 5)}`;
   const mins = Math.max(1, Math.round((new Date(o.finishedAt) - new Date(o.startedAt)) / 60000));
   const f = new Date(o.finishedAt);
   return `готово в ${String(f.getHours()).padStart(2, "0")}:${String(f.getMinutes()).padStart(2, "0")} · заняло ${formatDuration(mins)}`;
@@ -955,7 +965,7 @@ function openDoneView(taskId, date, editable = false) {
   document.getElementById("view-save").onclick = e => {
     e.preventDefault();
     const c = fields.conclusion.value.trim();
-    if (!c) { err.textContent = "Вывод не может быть пустым."; fields.conclusion.focus(); return; }
+    if (!c && o.startedAt) { err.textContent = "Вывод не может быть пустым."; fields.conclusion.focus(); return; }
     o.conclusion = c;
     o.comment = fields.comment.value.trim();
     Store.save();
@@ -1074,8 +1084,11 @@ const OnceCal = {
 // Сводка свёрнутого «Ещё»: длительность и напоминание.
 function updateMoreSummary() {
   const r = Number(F.remindBefore.value);
+  const timer = F.timer.checked;
+  F.duration.disabled = !timer;
+  document.getElementById("duration-field").classList.toggle("is-off", !timer);
   document.getElementById("more-sum").textContent =
-    `${formatDuration(Number(F.duration.value))} · ${r ? `напомнить за ${r} мин` : "без напоминания"}`;
+    `${timer ? `таймер ${formatDuration(Number(F.duration.value))}` : "без таймера"} · ${r ? `напомнить за ${r} мин` : "без напоминания"}`;
 }
 
 function setupForm() {
@@ -1098,6 +1111,7 @@ function setupForm() {
 
   document.getElementById("once-btn").addEventListener("click", () => setOnce(true));
   F.duration.addEventListener("change", updateMoreSummary);
+  F.timer.addEventListener("change", updateMoreSummary);
   F.remindBefore.addEventListener("change", updateMoreSummary);
   document.getElementById("repeat-btn").addEventListener("click", () => setOnce(false));
 
@@ -1148,7 +1162,8 @@ function openTaskForm(taskId, goalId = null) {
   F.title.value = t ? t.title : "";
   F.startTime.value = t ? t.startTime : "09:00";
   F.remindBefore.value = String(t ? t.remindBefore : 10);
-  F.duration.value = String(t ? t.duration : 30);
+  F.timer.checked = !!t && hasTimer(t);                // новая задача — напоминание без таймера
+  F.duration.value = String(t && hasTimer(t) ? t.duration : 30);
   const days = t && !t.once ? t.repeatDays : [new Date().getDay()];
   form.querySelectorAll("input[name=day]").forEach(i => { i.checked = days.includes(Number(i.value)); });
   F.onceDate.min = dateKey();
@@ -1212,7 +1227,7 @@ function onSubmit(e) {
     once,
     startTime: F.startTime.value,
     remindBefore: Number(F.remindBefore.value),
-    duration: Number(F.duration.value),
+    duration: F.timer.checked ? Number(F.duration.value) : 0,
     goalIds: existing ? existing.goalIds || [] : pendingGoalId ? [pendingGoalId] : [],
     ...(existing && existing.skipDates && existing.skipDates.length ? { skipDates: existing.skipDates } : {}),
   };
@@ -1580,6 +1595,14 @@ function finishTask(taskId) {
   if (!o || o.status !== "started") return;
   if (openRow) closeSwipe(openRow);
   FinishDialog.open(taskId);
+}
+
+// Напоминание: отметить выполненным одним движением, вывод можно дописать потом в Истории.
+function checkTask(taskId) {
+  const o = Store.ensureOccurrence(taskId, dateKey());
+  if (o.status === "done") return;
+  Object.assign(o, { startedAt: null, timerDuration: null });
+  completeTask(taskId, o.conclusion || "");
 }
 
 function completeTask(taskId, conclusion) {
@@ -1985,7 +2008,8 @@ function checkReminders() {
       notifyOnce(`${date}|${t.id}|before`, `Через ${left} мин: ${t.title}`, `Начало в ${t.startTime}.`);
     }
     if (now >= start) {
-      notifyOnce(`${date}|${t.id}|start`, `Пора начинать: ${t.title}`, "Откройте задачу и нажмите «Начать».");
+      if (hasTimer(t)) notifyOnce(`${date}|${t.id}|start`, `Пора начинать: ${t.title}`, "Откройте задачу и нажмите «Начать».");
+      else notifyOnce(`${date}|${t.id}|start`, `Пора: ${t.title}`, "Сделали? Свайп вправо — отметить выполненным.");
     }
   }
 }
@@ -3004,7 +3028,7 @@ function showFact() {
   const box = document.getElementById("fact");
   const text = document.getElementById("fact-text");
   if (!Settings.data.hintSeen) {
-    text.textContent = "Свайп по карточке открывает кнопки: вправо — «Начать», влево — «Завершить» или «Удалить». Нажатие на карточку — изменить.";
+    text.textContent = "Свайп по карточке открывает кнопки: вправо — «Выполнено» (у задач с таймером — «Начать»), влево — «Удалить» или «Завершить». Нажатие на карточку — изменить.";
     box.hidden = false;
     Settings.set({ hintSeen: true });      // в следующий раз уже факт
     return;

@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612081630">
+  <link rel="stylesheet" href="style.css?v=202612081721">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -310,8 +310,15 @@
 
       <details class="more" id="more-box">
         <summary><span>Ещё</span> <span class="more-sum" id="more-sum"></span></summary>
+        <label class="timer-row">
+          <span>
+            <span class="timer-label">Таймер</span>
+            <span class="timer-hint">Выключен — задача просто напоминание: свайп вправо отмечает её выполненной.</span>
+          </span>
+          <input type="checkbox" class="switch" name="timer">
+        </label>
         <div class="row">
-          <label class="field">
+          <label class="field" id="duration-field">
             <span>Длительность</span>
             <select name="duration"></select>
           </label>
@@ -531,9 +538,9 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="config.js?v=202612081630"></script>
-  <script src="admin.js?v=202612081630"></script>
-  <script src="app.js?v=202612081630"></script>
-  <script src="sync.js?v=202612081630"></script>
+  <script src="config.js?v=202612081721"></script>
+  <script src="admin.js?v=202612081721"></script>
+  <script src="app.js?v=202612081721"></script>
+  <script src="sync.js?v=202612081721"></script>
 </body>
 </html>

@@ -275,6 +275,7 @@ button { font: inherit; color: inherit; }
 .swipe-action.lead  { justify-content: flex-start; }
 .swipe-action.trail { justify-content: flex-end; }
 .swipe-action.start  { background: var(--accent); color: var(--on-accent); }
+.swipe-action.check  { background: var(--done); }
 .swipe-action.finish { background: var(--done); }
 .swipe-action.undo   { background: #8e8e93; }
 .swipe-action.delete { background: var(--danger); }
@@ -1170,8 +1171,8 @@ html[data-style="rude"] .toast-action { color: var(--bg); text-decoration: under
 html[data-style="rude"] .ds-arrow:disabled { color: var(--muted); opacity: .45; }
 html[data-style="rude"] .task.is-running .task-card { background: var(--surface); border-color: var(--text); border-width: 1.5px; }
 html[data-style="rude"] .task-goal { background: none; border: 1px solid var(--card-border); color: var(--text); }
-html[data-style="rude"] :is(.swipe-action.start, .swipe-action.finish) { background: var(--accent); color: var(--on-accent); }
-html[data-style="rude"] :is(.swipe-action.start, .swipe-action.finish) button { color: var(--on-accent); }
+html[data-style="rude"] :is(.swipe-action.start, .swipe-action.finish, .swipe-action.check) { background: var(--accent); color: var(--on-accent); }
+html[data-style="rude"] :is(.swipe-action.start, .swipe-action.finish, .swipe-action.check) button { color: var(--on-accent); }
 
 /* ================= Page: запись дня ================= */
 .icon-btn {
@@ -1414,3 +1415,10 @@ html[data-motion="off"] .adm-bar { animation: none; }
   padding: 4px 8px; border-radius: 6px; font-size: 12px; background: var(--text); color: var(--bg);
 }
 @media (max-width: 767px) { #view-admin .group-title:first-child { margin-top: 0; } }
+
+/* Переключатель «Таймер» в «Ещё» формы задачи */
+.timer-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 4px 0 14px; cursor: pointer; }
+.timer-label { display: block; font-weight: 500; }
+.timer-hint { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+#duration-field { transition: opacity .2s; }
+#duration-field.is-off { opacity: .4; }
