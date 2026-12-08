@@ -1140,6 +1140,55 @@ function animateRowOut(rows, remove) {
     if (day && [...day.querySelectorAll(".h-item")].every(x => rows.includes(x))) sections.add(day);
   }
   const targets = [...rows.filter(row => ![...sections].some(sec => sec.contains(row))), ...sections];
+  // История: только скольжение влево (transform/opacity), потом одна перерисовка, и оставшиеся строки/дни
+  // плавно подтягиваются на новые места (FLIP). Без анимации высоты — поэтому без рывка в конце.
+  if (rows.some(x => x.closest("#history"))) {
+    const dur = 340 / r;
+    let n = targets.length;
+    targets.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    let vi = 0;
+    targets.forEach(t => {
+      // Лёгкая волна — только у видимых строк; невидимые уходят сразу, чтобы не держать пустое место.
+      const rc = t.getBoundingClientRect();
+      const visible = rc.bottom > 0 && rc.top < innerHeight;
+      const delay = visible ? Math.min(vi++, 5) * 35 / r : 0;
+      t.animate([{ transform: "translate3d(0,0,0)", opacity: 1 }, { transform: "translate3d(-110%,0,0)", opacity: 0 }],
+        { duration: visible ? dur : 1, delay, easing: "cubic-bezier(.5, 0, .75, .3)", fill: "forwards" })
+        .onfinish = () => { if (--n === 0) settle(); };
+    });
+    const keyOf = e => e.classList.contains("h-day") ? "d|" + e.dataset.date : "i|" + e.dataset.id + "|" + e.dataset.date;
+    const settle = () => {
+      if (done) return; done = true;
+      const old = new Map();
+      document.querySelectorAll("#history .h-day, #history .h-item, .task[data-id], #add-btn, #upcoming .up-day").forEach(e => {
+        if (e.closest("#history")) old.set(keyOf(e), e.getBoundingClientRect());
+      });
+      remove();
+      const moved = [];
+      document.querySelectorAll("#history .h-day, #history .h-item").forEach(e => {
+        const o = old.get(keyOf(e));
+        if (!o) return;
+        const n2 = e.getBoundingClientRect();
+        const dx = o.left - n2.left, dy = o.top - n2.top;
+        if (Math.abs(dx) > .5 || Math.abs(dy) > .5) moved.push([e, dx, dy]);
+      });
+      // Строки внутри сдвинувшегося дня не двигаем отдельно — день едет целиком.
+      const movedDays = new Set(moved.filter(([e]) => e.classList.contains("h-day")).map(([e]) => e));
+      moved.forEach(([e, dx, dy]) => {
+        const day = e.classList.contains("h-item") ? e.closest(".h-day") : null;
+        let mx = dx, my = dy;
+        if (day && movedDays.has(day)) {
+          const d = moved.find(([x]) => x === day);
+          mx = dx - d[1]; my = dy - d[2];
+          if (Math.abs(mx) < .5 && Math.abs(my) < .5) return;
+        }
+        e.animate([{ transform: `translate3d(${mx}px,${my}px,0)` }, { transform: "translate3d(0,0,0)" }],
+          { duration: 420 / r, easing: "cubic-bezier(.32, .72, 0, 1)" });
+      });
+    };
+    setTimeout(() => settle(), 2500);
+    return;
+  }
   targets.forEach((row, i) => {
     const delay = Math.min(i, 6) * 45 / r;
     const isSection = sections.has(row);
