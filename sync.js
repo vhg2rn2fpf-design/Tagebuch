@@ -196,9 +196,15 @@ const Sync = {
 
   setupUI() {
     const $ = id => document.getElementById(id);
-    $("sync-signin").addEventListener("click", () => this.signIn());
+    $("sync-open").addEventListener("click", () => {
+      $("sync-error").textContent = "";
+      $("sync-login-hint").textContent = "Почта и пароль. Нет аккаунта — нажмите «Создать аккаунт».";
+      $("login-dialog").showModal();
+      $("login-title").focus({ preventScroll: true });
+    });
+    $("login-cancel").addEventListener("click", () => $("login-dialog").close());
+    $("login-form").addEventListener("submit", e => { e.preventDefault(); this.signIn(); });
     $("sync-signup").addEventListener("click", () => this.signUp());
-    $("sync-pass").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); this.signIn(); } });
     $("sync-now").addEventListener("click", () => this.schedule(0));
     $("sync-out").addEventListener("click", async () => {
       await this.client.auth.signOut();
@@ -233,6 +239,7 @@ const Sync = {
       return;
     }
     document.getElementById("sync-pass").value = "";
+    document.getElementById("login-dialog").close();
     toast("Вход выполнен. Синхронизирую…");
   },
 
@@ -248,7 +255,7 @@ const Sync = {
     btn.disabled = false;
     if (error) { err.textContent = `Не удалось создать аккаунт: ${error.message}`; return; }
     document.getElementById("sync-pass").value = "";
-    if (data.session) { toast("Аккаунт создан. Синхронизирую…"); return; }
+    if (data.session) { document.getElementById("login-dialog").close(); toast("Аккаунт создан. Синхронизирую…"); return; }
     document.getElementById("sync-login-hint").textContent =
       `Письмо отправлено на ${c.email}. Нажмите в нём ссылку подтверждения (можно на любом устройстве), потом вернитесь сюда и нажмите «Войти».`;
   },

@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612080815">
+  <link rel="stylesheet" href="style.css?v=202612080926">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -152,17 +152,12 @@
           <span class="setting-label">Синхронизация пока не подключена</span>
           <span class="setting-hint">Данные хранятся только на этом устройстве.</span>
         </div>
-        <div class="setting" id="sync-login" hidden>
-          <span class="setting-label">Войти, чтобы задачи были на всех устройствах</span>
-          <span class="setting-hint" id="sync-login-hint">Почта и пароль. Нет аккаунта — нажмите «Создать аккаунт».</span>
-          <div class="sync-col">
-            <input type="email" id="sync-email" class="sync-input" placeholder="почта@пример.ru" autocomplete="username" inputmode="email">
-            <input type="password" id="sync-pass" class="sync-input" placeholder="пароль, от 6 символов" autocomplete="current-password">
-          </div>
-          <div class="sync-row">
-            <button type="button" class="btn primary" id="sync-signin">Войти</button>
-            <button type="button" class="btn" id="sync-signup">Создать аккаунт</button>
-          </div>
+        <div class="setting switch-row" id="sync-login" hidden>
+          <span>
+            <span class="setting-label">Аккаунт</span>
+            <span class="setting-hint">Войдите, чтобы задачи были на всех устройствах.</span>
+          </span>
+          <button type="button" class="btn primary" id="sync-open">Войти</button>
         </div>
         <div class="setting" id="sync-in" hidden>
           <span class="setting-label">Вы вошли: <span id="sync-user"></span></span>
@@ -172,7 +167,6 @@
             <button type="button" class="btn danger" id="sync-out">Выйти</button>
           </div>
         </div>
-        <p class="form-error sync-error" id="sync-error" role="alert"></p>
       </div>
 
       <h3 class="group-title">Уведомления</h3>
@@ -326,6 +320,28 @@
     </form>
   </dialog>
 
+  <dialog class="sheet" id="login-dialog" aria-labelledby="login-title">
+    <form id="login-form" method="dialog" novalidate>
+      <h2 id="login-title" tabindex="-1">Вход</h2>
+      <p class="dialog-note" id="sync-login-hint">Почта и пароль. Нет аккаунта — нажмите «Создать аккаунт».</p>
+      <label class="field">
+        <span>Почта</span>
+        <input type="email" id="sync-email" placeholder="почта@пример.ru" autocomplete="username" inputmode="email">
+      </label>
+      <label class="field">
+        <span>Пароль</span>
+        <input type="password" id="sync-pass" placeholder="от 6 символов" autocomplete="current-password">
+      </label>
+      <p class="form-error" id="sync-error" role="alert"></p>
+      <div class="actions">
+        <button type="button" class="btn" id="sync-signup">Создать аккаунт</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="login-cancel">Отмена</button>
+        <button type="submit" class="btn primary" id="sync-signin">Войти</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="sheet" id="view-dialog" aria-labelledby="view-title">
     <form method="dialog">
       <h2 id="view-title" tabindex="-1">Задача</h2>
@@ -342,8 +358,8 @@
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="vendor/supabase.js"></script>
-  <script src="config.js?v=202612080815"></script>
-  <script src="app.js?v=202612080815"></script>
-  <script src="sync.js?v=202612080815"></script>
+  <script src="config.js?v=202612080926"></script>
+  <script src="app.js?v=202612080926"></script>
+  <script src="sync.js?v=202612080926"></script>
 </body>
 </html>
