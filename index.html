@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612081721">
+  <link rel="stylesheet" href="style.css?v=202612081747">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -25,6 +25,12 @@
       if (s.accent) h.style.setProperty("--accent", s.accent);
       var m = s.motion || "on";
       h.dataset.motion = (m === "off" || (m === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches)) ? "off" : "on";
+    } catch (e) {}
+    // Приветствие при первом открытии (до регистрации) — показываем сразу, без вспышки приложения.
+    try {
+      var reg = localStorage.getItem("planner.registered") || localStorage.getItem("planner.auth") ||
+        (JSON.parse(localStorage.getItem("planner.sync") || "{}").userId);
+      if (!reg && !localStorage.getItem("planner.trial")) document.documentElement.dataset.onboard = "1";
     } catch (e) {}
   </script>
 </head>
@@ -199,7 +205,7 @@
         <div class="setting switch-row" id="sync-login" hidden>
           <span>
             <span class="setting-label">Аккаунт</span>
-            <span class="setting-hint">Войдите, чтобы задачи были на всех устройствах.</span>
+            <span class="setting-hint" id="acc-login-hint">Войдите, чтобы задачи были на всех устройствах.</span>
           </span>
           <button type="button" class="btn primary" id="sync-open">Войти</button>
         </div>
@@ -211,6 +217,7 @@
             <button type="button" class="btn" id="sync-now">Синхронизировать</button>
             <button type="button" class="btn danger" id="sync-out">Выйти</button>
           </div>
+          <button type="button" class="link-btn danger-link" id="delacc-open">Удалить аккаунт</button>
         </div>
       </div>
 
@@ -234,6 +241,12 @@
           </span>
           <input type="checkbox" class="switch" id="notify-switch">
         </label>
+      </div>
+
+      <h3 class="group-title">О приложении</h3>
+      <div class="card settings">
+        <button type="button" class="setting doc-row" data-doc="terms"><span>Условия использования</span><span aria-hidden="true">›</span></button>
+        <button type="button" class="setting doc-row" data-doc="privacy"><span>Политика конфиденциальности</span><span aria-hidden="true">›</span></button>
       </div>
      </section>
 
@@ -423,21 +436,75 @@
   <dialog class="sheet" id="login-dialog" aria-labelledby="login-title">
     <form id="login-form" method="dialog" novalidate>
       <h2 id="login-title" tabindex="-1">Вход</h2>
-      <p class="dialog-note" id="sync-login-hint">Почта и пароль. Нет аккаунта — нажмите «Создать аккаунт».</p>
-      <label class="field">
+      <p class="dialog-note" id="sync-login-hint"></p>
+      <label class="field" id="auth-email-row">
         <span>Почта</span>
         <input type="email" id="sync-email" placeholder="почта@пример.ru" autocomplete="username" inputmode="email">
       </label>
-      <label class="field">
-        <span>Пароль</span>
+      <label class="field" id="auth-pass-row">
+        <span id="auth-pass-label">Пароль</span>
         <input type="password" id="sync-pass" placeholder="от 6 символов" autocomplete="current-password">
       </label>
+      <div class="auth-legal" id="auth-legal" hidden>
+        <details class="legal-fold">
+          <summary>Условия использования</summary>
+          <div class="legal-text" data-legal="terms"></div>
+        </details>
+        <details class="legal-fold">
+          <summary>Политика конфиденциальности</summary>
+          <div class="legal-text" data-legal="privacy"></div>
+        </details>
+        <label class="consent">
+          <input type="checkbox" id="auth-consent">
+          <span>Я прочитал(а) и принимаю условия использования и политику конфиденциальности. Мне есть 16 лет.</span>
+        </label>
+      </div>
       <p class="form-error" id="sync-error" role="alert"></p>
+      <div class="auth-links">
+        <button type="button" class="link-btn" id="auth-forgot">Забыли пароль?</button>
+        <button type="button" class="link-btn" id="auth-switch">Нет аккаунта? Создать</button>
+      </div>
       <div class="actions">
-        <button type="button" class="btn" id="sync-signup">Создать аккаунт</button>
         <span class="spacer"></span>
         <button type="button" class="btn" id="login-cancel">Отмена</button>
         <button type="submit" class="btn primary" id="sync-signin">Войти</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet doc-sheet" id="doc-dialog" aria-labelledby="doc-title">
+    <form method="dialog">
+      <h2 id="doc-title" tabindex="-1"></h2>
+      <div class="legal-text" id="doc-body"></div>
+      <div class="actions"><span class="spacer"></span><button type="submit" class="btn primary">Закрыть</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="trial-dialog" aria-labelledby="trial-title">
+    <form method="dialog">
+      <h2 id="trial-title" tabindex="-1"></h2>
+      <p class="dialog-note" id="trial-text"></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="submit" class="btn">Позже</button>
+        <button type="button" class="btn primary" id="trial-register">Создать аккаунт</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="delacc-dialog" aria-labelledby="delacc-title">
+    <form method="dialog">
+      <h2 id="delacc-title" tabindex="-1">Удалить аккаунт?</h2>
+      <p class="dialog-note">Аккаунт и все данные на сервере будут стёрты: задачи, выполнения, цели, записи Page, обращения. Данные на этом устройстве тоже удалятся. Отменить это нельзя.</p>
+      <label class="consent">
+        <input type="checkbox" id="delacc-sure">
+        <span>Да, удалить навсегда</span>
+      </label>
+      <p class="form-error" id="delacc-error" role="alert"></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="submit" class="btn">Отмена</button>
+        <button type="button" class="btn primary is-danger" id="delacc-yes" disabled>Удалить</button>
       </div>
     </form>
   </dialog>
@@ -538,9 +605,62 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="config.js?v=202612081721"></script>
-  <script src="admin.js?v=202612081721"></script>
-  <script src="app.js?v=202612081721"></script>
-  <script src="sync.js?v=202612081721"></script>
+  <button type="button" class="trial-badge" id="trial-badge" hidden aria-label="Дней без регистрации"><span id="trial-num"></span></button>
+
+  <div class="onboard" id="onboard" role="dialog" aria-modal="true" aria-label="Добро пожаловать">
+    <button type="button" class="ob-skip" id="ob-skip">Пропустить</button>
+    <div class="ob-track" id="ob-track">
+      <section class="ob-slide">
+        <div class="ob-art ob-star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C12.7 6.6 17.4 11.3 24 12C17.4 12.7 12.7 17.4 12 24C11.3 17.4 6.6 12.7 0 12C6.6 11.3 11.3 6.6 12 0Z"/></svg></div>
+        <h1>Добро пожаловать<br>в <span class="ob-brand">Tagebuch</span></h1>
+        <p>Планировщик и дневник в одном месте. Спокойно, без лишнего.</p>
+      </section>
+      <section class="ob-slide">
+        <h1>Что здесь есть</h1>
+        <ul class="ob-list">
+          <li><span class="ob-ico">✓</span><span><b>Задачи-напоминания.</b> Свайп вправо — готово. Нужен таймер — включается в задаче.</span></li>
+          <li><span class="ob-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8.5L18 7v13.5H6z"/><path d="M14.5 3.5V7H18"/><path d="M9 11.5h6M9 15h6"/></svg></span><span><b>Page.</b> Дневник дня с хештегами, календарём и поиском.</span></li>
+          <li><span class="ob-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11M6.5 20.5h11"/><path d="M8 3.5c0 4.2 4 5.6 4 8.5s-4 4.3-4 8.5M16 3.5c0 4.2-4 5.6-4 8.5s4 4.3 4 8.5"/></svg></span><span><b>История и цели.</b> Что сделано, выводы и движение к большим целям.</span></li>
+        </ul>
+      </section>
+      <section class="ob-slide">
+        <div class="ob-art ob-warn" aria-hidden="true">!</div>
+        <h1>Пока всё хранится только здесь</h1>
+        <p>До регистрации задачи и записи лежат только в этом браузере. Если очистить данные браузера или удалить приложение — всё пропадёт.</p>
+        <p>С аккаунтом данные сохраняются на сервере и появляются на всех ваших устройствах.</p>
+      </section>
+      <section class="ob-slide">
+        <h1>Создайте аккаунт</h1>
+        <p>Это бесплатно: нужны только почта и пароль. Без регистрации приложением можно пользоваться 7 дней — всё, что вы успеете записать, перенесётся в аккаунт.</p>
+        <div class="ob-cta">
+          <button type="button" class="btn primary ob-big" id="ob-signup">Создать аккаунт</button>
+          <button type="button" class="btn ob-big" id="ob-login">У меня уже есть аккаунт</button>
+          <button type="button" class="link-btn" id="ob-later">Позже</button>
+        </div>
+      </section>
+    </div>
+    <div class="ob-foot">
+      <div class="ob-dots" id="ob-dots"><span></span><span></span><span></span><span></span></div>
+      <button type="button" class="btn primary" id="ob-next">Далее</button>
+    </div>
+  </div>
+
+  <div class="gate" id="gate" hidden role="dialog" aria-modal="true" aria-labelledby="gate-title">
+    <div class="gate-box">
+      <div class="ob-art ob-star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C12.7 6.6 17.4 11.3 24 12C17.4 12.7 12.7 17.4 12 24C11.3 17.4 6.6 12.7 0 12C6.6 11.3 11.3 6.6 12 0Z"/></svg></div>
+      <h1 id="gate-title">7 дней прошли</h1>
+      <p>Чтобы продолжить, создайте аккаунт или войдите. Всё, что вы записали, сохранится и перенесётся в аккаунт.</p>
+      <div class="ob-cta">
+        <button type="button" class="btn primary ob-big" id="gate-signup">Создать аккаунт</button>
+        <button type="button" class="btn ob-big" id="gate-login">Войти</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js?v=202612081747"></script>
+  <script src="admin.js?v=202612081747"></script>
+  <script src="app.js?v=202612081747"></script>
+  <script src="account.js?v=202612081747"></script>
+  <script src="sync.js?v=202612081747"></script>
 </body>
 </html>

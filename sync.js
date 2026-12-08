@@ -54,13 +54,15 @@ const Sync = {
     this.client = window.supabase.createClient(c.supabaseUrl, c.supabaseKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: "planner.auth" },
     });
+    // Ссылка из письма (подтверждение почты или сброс пароля) — войти по токену из адреса.
+    if (window.Auth) await Auth.fromUrl(this.client);
     const hooks = () => window.AdminHooks || { onClient() {}, onUser() {} };
     hooks().onClient();
     this.client.auth.onAuthStateChange((_e, session) => {
       const was = this.user && this.user.id;
       this.user = session ? session.user : null;
       if (this.user && this.user.id !== was) this.firstSync();
-      if ((this.user && this.user.id) !== was) setTimeout(() => hooks().onUser(), 0);   // не внутри обработчика auth
+      if ((this.user && this.user.id) !== was) setTimeout(() => { hooks().onUser(); if (window.Auth) Auth.onUser(this.user); }, 0);   // не внутри обработчика auth
       this.renderUI();
     });
     const { data } = await this.client.auth.getSession();
@@ -69,6 +71,7 @@ const Sync = {
     this.renderUI();
     if (this.user) this.firstSync();
     if ((this.user && this.user.id) !== had || this.user) hooks().onUser();
+    if (window.Auth) Auth.onUser(this.user);
     addEventListener("online", () => this.schedule(0));
     document.addEventListener("visibilitychange", () => { if (!document.hidden) this.schedule(0); });
     setInterval(() => this.schedule(0), 60 * 1000);
@@ -291,15 +294,6 @@ const Sync = {
 
   setupUI() {
     const $ = id => document.getElementById(id);
-    $("sync-open").addEventListener("click", () => {
-      $("sync-error").textContent = "";
-      $("sync-login-hint").textContent = "Почта и пароль. Нет аккаунта — нажмите «Создать аккаунт».";
-      $("login-dialog").showModal();
-      $("login-title").focus({ preventScroll: true });
-    });
-    $("login-cancel").addEventListener("click", () => $("login-dialog").close());
-    $("login-form").addEventListener("submit", e => { e.preventDefault(); this.signIn(); });
-    $("sync-signup").addEventListener("click", () => this.signUp());
     $("sync-now").addEventListener("click", () => this.schedule(0));
     $("sync-out").addEventListener("click", async () => {
       await this.client.auth.signOut();
@@ -309,57 +303,8 @@ const Sync = {
       this.blocked = null;
       this.setStatus("off");
       if (window.AdminHooks) AdminHooks.onUser();
+      if (window.Auth) Auth.onUser(null);
     });
-  },
-
-  creds() {
-    const email = document.getElementById("sync-email").value.trim();
-    const password = document.getElementById("sync-pass").value;
-    const err = document.getElementById("sync-error");
-    if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = "Введите почту."; return null; }
-    if (password.length < 6) { err.textContent = "Пароль — не короче 6 символов."; return null; }
-    err.textContent = "";
-    return { email, password };
-  },
-
-  async signIn() {
-    const c = this.creds();
-    if (!c) return;
-    const err = document.getElementById("sync-error");
-    if (!this.client) await this.start();
-    if (!this.client) { err.textContent = "Нет связи с сервером. Проверьте интернет."; return; }
-    const btn = document.getElementById("sync-signin");
-    btn.disabled = true;
-    const { error } = await this.client.auth.signInWithPassword(c);
-    btn.disabled = false;
-    if (error) {
-      err.textContent = /confirm/i.test(error.message)
-        ? "Почта ещё не подтверждена: откройте письмо от Supabase и нажмите ссылку, затем войдите снова."
-        : "Неверная почта или пароль.";
-      return;
-    }
-    document.getElementById("sync-pass").value = "";
-    document.getElementById("login-dialog").close();
-    toast("Вход выполнен. Синхронизирую…");
-  },
-
-  async signUp() {
-    const c = this.creds();
-    if (!c) return;
-    const err = document.getElementById("sync-error");
-    if (!this.client) await this.start();
-    if (!this.client) { err.textContent = "Нет связи с сервером. Проверьте интернет."; return; }
-    const btn = document.getElementById("sync-signup");
-    btn.disabled = true;
-    const { data, error } = await this.client.auth.signUp({
-      ...c, options: { emailRedirectTo: location.origin + location.pathname },
-    });
-    btn.disabled = false;
-    if (error) { err.textContent = `Не удалось создать аккаунт: ${error.message}`; return; }
-    document.getElementById("sync-pass").value = "";
-    if (data.session) { document.getElementById("login-dialog").close(); toast("Аккаунт создан. Синхронизирую…"); return; }
-    document.getElementById("sync-login-hint").textContent =
-      `Письмо отправлено на ${c.email}. Нажмите в нём ссылку подтверждения (можно на любом устройстве), потом вернитесь сюда и нажмите «Войти».`;
   },
 
   renderUI() {

@@ -120,13 +120,14 @@ create policy "errors: admin delete" on public.error_log for delete to authentic
 
 -- ---------- Функции админа (каждая сама проверяет, что вызывает админ) ----------
 
+drop function if exists public.admin_users();
 -- Все пользователи: почта, даты, статус и ЧИСЛА записей по видам. Тексты записей не отдаются.
 create or replace function public.admin_users()
 returns table (
   id uuid, email text, created_at timestamptz, last_sign_in_at timestamptz, confirmed boolean,
   is_admin boolean, banned boolean, deleted_at timestamptz,
   tasks bigint, occurrences bigint, goals bigint, notes bigint, last_activity timestamptz,
-  feedback bigint, errors bigint
+  feedback bigint, errors bigint, terms_accepted_at text
 )
 language plpgsql stable security definer set search_path = '' as $$
 begin
@@ -137,7 +138,8 @@ begin
          coalesce(s.banned, false), s.deleted_at,
          coalesce(c.tasks, 0), coalesce(c.occ, 0), coalesce(c.goals, 0), coalesce(c.notes, 0), c.last_at,
          (select count(*) from public.feedback f where f.user_id = u.id),
-         (select count(*) from public.error_log e where e.user_id = u.id)
+         (select count(*) from public.error_log e where e.user_id = u.id),
+         u.raw_user_meta_data ->> 'terms_accepted_at'
   from auth.users u
   left join public.account_status s on s.user_id = u.id
   left join lateral (

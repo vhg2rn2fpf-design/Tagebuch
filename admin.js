@@ -428,6 +428,7 @@ const Admin = {
       `с ${ADM_FMT.short(u.created_at)}`,
       u.last_sign_in_at ? `вход ${ADM_FMT.date(u.last_sign_in_at)}` : "ещё не входил",
       u.last_activity ? `активность ${ADM_FMT.date(u.last_activity)}` : null,
+      u.terms_accepted_at ? `согласие ${ADM_FMT.short(u.terms_accepted_at)}` : null,
     ].filter(Boolean).join(" · ")));
     const nums = el("div", "adm-nums");
     const num = (k, label) => { const s = el("span", "adm-num"); s.append(el("b", null, String(k)), document.createTextNode(" " + label)); nums.append(s); };
