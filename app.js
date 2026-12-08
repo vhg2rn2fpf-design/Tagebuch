@@ -2679,14 +2679,27 @@ const GoalDrag = {
     st.active = true;
     if (navigator.vibrate) navigator.vibrate(10);
     const r = st.row.getBoundingClientRect();
-    const ghost = st.row.cloneNode(true);
-    ghost.classList.add("goal-ghost");
+    // «Призрак»: обёртка двигается за пальцем, а сама карточка внутри приподнимается (масштаб + тень).
+    const ghost = el("div", "goal-ghost");
+    const card = st.row.cloneNode(true);
+    card.classList.add("goal-ghost-card");
+    ghost.append(card);
     ghost.style.width = r.width + "px";
     ghost.style.left = r.left + "px";
     ghost.style.top = r.top + "px";
     st.dx = x - r.left; st.dy = y - r.top;
     document.body.append(ghost);
-    st.ghost = ghost;
+    st.ghost = ghost; st.card = card;
+    if (!prefersReducedMotion()) {
+      st.lift = card.animate([
+        { transform: "none", boxShadow: "0 0 0 rgb(0 0 0 / 0)" },
+        { transform: "scale(1.03) rotate(-0.6deg)", boxShadow: "0 14px 34px rgb(0 0 0 / .2)" },
+      ], { duration: 200, easing: "cubic-bezier(.2, .9, .3, 1.15)", fill: "forwards" });
+    }
+    // Линия «сюда встанет» — одна, плавно переезжает между строками.
+    const ind = el("div", "goal-drop-line");
+    document.body.append(ind);
+    st.ind = ind;
     st.row.closest(".goal").classList.add("is-dragging");
     document.body.classList.add("goal-dragging");
     st.blocked = new Set([st.id, ...goalDescendants(st.id)]);
@@ -2713,24 +2726,42 @@ const GoalDrag = {
   // Двигает «призрак» и подсвечивает, куда упадёт цель.
   place(x, y) {
     const st = this.state;
-    st.ghost.style.transform = `translate(${x - st.dx - parseFloat(st.ghost.style.left)}px, ${y - st.dy - parseFloat(st.ghost.style.top)}px)`;
-    document.querySelectorAll(".goal-row.drop-before, .goal-row.drop-after, .goal-row.drop-into, #goal-tree.drop-root")
-      .forEach(n => n.classList.remove("drop-before", "drop-after", "drop-into", "drop-root"));
+    st.ghost.style.transform = `translate3d(${x - st.dx - parseFloat(st.ghost.style.left)}px, ${y - st.dy - parseFloat(st.ghost.style.top)}px, 0)`;
+    const prev = st.target;
     st.target = null;
+    let into = null, root = false, line = null;
     const under = document.elementFromPoint(x, y);
-    const row = under && under.closest(".goal-row");
+    const row = under && under.closest(".goal-row:not(.goal-ghost-card)");
     if (row) {
       const tid = row.closest(".goal").dataset.id;
-      if (st.blocked.has(tid)) return;
-      const r = row.getBoundingClientRect();
-      const k = (y - r.top) / r.height;
-      const mode = k < 0.25 ? "before" : k > 0.75 ? "after" : "into";
-      row.classList.add(`drop-${mode}`);
-      st.target = { id: tid, mode };
+      if (!st.blocked.has(tid)) {
+        const r = row.getBoundingClientRect();
+        const k = (y - r.top) / r.height;
+        const mode = k < 0.25 ? "before" : k > 0.75 ? "after" : "into";
+        st.target = { id: tid, mode };
+        if (mode === "into") into = row;
+        else line = { left: r.left, width: r.width, top: (mode === "before" ? r.top - 5 : r.bottom + 3) + scrollY };
+      }
     } else if (under && !under.closest(".tabs") && !under.closest("#goal-tree")) {
-      document.getElementById("goal-tree").classList.add("drop-root");
       st.target = { id: null, mode: "root" };
+      root = true;
     }
+    document.querySelectorAll(".goal-row.drop-into").forEach(n => { if (n !== into) n.classList.remove("drop-into"); });
+    if (into) into.classList.add("drop-into");
+    document.getElementById("goal-tree").classList.toggle("drop-root", root);
+    // Линия: появляется на месте, дальше переезжает (transition в CSS).
+    const ind = st.ind;
+    if (line) {
+      const pos = `translate3d(${line.left}px, ${line.top - 1.5}px, 0)`;
+      if (!ind.classList.contains("is-on")) {
+        ind.style.transition = "none";
+        ind.style.transform = pos; ind.style.width = line.width + "px";
+        ind.offsetWidth;
+        ind.style.transition = "";
+        ind.classList.add("is-on");
+      } else { ind.style.transform = pos; ind.style.width = line.width + "px"; }
+    } else ind.classList.remove("is-on");
+    if (st.target && (!prev || prev.id !== st.target.id || prev.mode !== st.target.mode) && navigator.vibrate) navigator.vibrate(4);
   },
 
   end() {
@@ -2740,12 +2771,52 @@ const GoalDrag = {
     clearTimeout(st.timer);
     if (!st.active) return;
     document.removeEventListener("touchmove", this.preventScroll);
-    st.ghost.remove();
     document.body.classList.remove("goal-dragging");
+    document.getElementById("goal-tree").classList.remove("drop-root");
+    st.ind.remove();
     this.justDropped = true;
     setTimeout(() => { this.justDropped = false; }, 50);
+    // Запоминаем, где были строки и «призрак», перерисовываем и плавно переводим всё на новые места (FLIP).
+    const anim = !prefersReducedMotion();
+    const before = new Map();
+    if (anim) document.querySelectorAll("#goal-tree .goal[data-id] > .goal-row").forEach(r => before.set(r.parentNode.dataset.id, r.getBoundingClientRect()));
+    const g = st.ghost.getBoundingClientRect();
+    const fromLift = st.lift ? getComputedStyle(st.card).transform : "none";
+    st.ghost.remove();
+    const moved = !!st.target;
     if (st.target) this.drop(st.id, st.target);
     renderGoals();
+    if (anim) this.flip(before, st, g, fromLift, moved);
+  },
+
+  flip(before, st, g, fromLift, moved) {
+    const ease = "cubic-bezier(.25, .9, .3, 1)";
+    const kids = new Set(goalDescendants(st.id));
+    document.querySelectorAll("#goal-tree .goal[data-id] > .goal-row").forEach(row => {
+      const id = row.parentNode.dataset.id;
+      const r = row.getBoundingClientRect();
+      if (id === st.id) {
+        // Перетащенная цель «садится» из-под пальца на своё место.
+        const dx = g.left - r.left, dy = g.top - r.top;
+        row.animate([
+          { transform: `translate3d(${dx}px, ${dy}px, 0) ${fromLift === "none" ? "" : fromLift}`, boxShadow: "0 14px 34px rgb(0 0 0 / .2)", zIndex: 5, position: "relative" },
+          { transform: "none", boxShadow: "0 0 0 rgb(0 0 0 / 0)", zIndex: 5, position: "relative" },
+        ], { duration: moved ? 320 : 280, easing: ease });
+        return;
+      }
+      const b = before.get(id);
+      const fade = kids.has(id) ? [{ opacity: .35 }, { opacity: 1 }] : null;
+      if (!b) {
+        row.animate([{ opacity: 0, transform: "translate3d(0, -6px, 0)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 80, easing: ease, fill: "backwards" });
+        return;
+      }
+      const dx = b.left - r.left, dy = b.top - r.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) { if (fade) row.animate(fade, { duration: 240, easing: "ease-out" }); return; }
+      row.animate([
+        { transform: `translate3d(${dx}px, ${dy}px, 0)`, ...(fade ? fade[0] : {}) },
+        { transform: "none", ...(fade ? fade[1] : {}) },
+      ], { duration: 320, easing: ease });
+    });
   },
 
   drop(id, { id: tid, mode }) {
@@ -3123,6 +3194,7 @@ const Page = {
       b.addEventListener("click", () => {
         if (set.has(t)) set.delete(t); else set.add(t);
         b.setAttribute("aria-pressed", String(set.has(t)));
+        this.pop(b);
       });
       return b;
     });
@@ -3135,11 +3207,19 @@ const Page = {
       document.getElementById("tag-name").focus();
     });
     box.replaceChildren(...items, add);
+    // Только что созданный хештег «выпрыгивает».
+    if (this.freshTag) {
+      const b = items.find(x => x.textContent === this.freshTag);
+      this.freshTag = null;
+      if (b && !prefersReducedMotion()) b.animate([{ opacity: 0, transform: "scale(.6)" }, { opacity: 1, transform: "scale(1.08)", offset: .7 }, { opacity: 1, transform: "none" }],
+        { duration: 320, easing: "ease-out" });
+    }
   },
   createTag() {
     const t = this.normTag(document.getElementById("tag-name").value);
     if (!t) { document.getElementById("tag-name").focus(); return; }
     document.getElementById("tag-dialog").close();
+    this.freshTag = t;
     if (this.tagTarget === "edit") { this.editTags.add(t); this.drawPicker("note-tagpick", this.editTags, "edit"); }
     else { this.selTags.add(t); this.drawPicker("pg-tagpick", this.selTags, "compose"); }
   },
@@ -3147,7 +3227,17 @@ const Page = {
   renderTags() {
     const box = document.getElementById("pg-tags");
     const tags = this.allTags();
+    const wasHidden = box.hidden;
     box.hidden = !tags.length && !this.tag;
+    // Первый хештег: полоса плавно раскрывается, а не толкает страницу рывком.
+    if (wasHidden && !box.hidden && Store.data && this.tagsShown && !prefersReducedMotion()) {
+      this.afterTags = () => {
+        const h = box.getBoundingClientRect().height;
+        box.animate([{ height: "0px", opacity: 0, marginBottom: "0px", overflow: "hidden" }, { height: h + "px", opacity: 1, overflow: "hidden" }],
+          { duration: 260, easing: "cubic-bezier(.25, .9, .3, 1)" });
+      };
+    }
+    this.tagsShown = true;
     const chip = (label, active, onClick, cls = "") => {
       const b = el("button", `pg-chip ${cls}`.trim(), label);
       b.type = "button";
@@ -3161,6 +3251,7 @@ const Page = {
     box.replaceChildren(...items);
     const act = box.querySelector('[aria-pressed="true"]');
     if (act) box.scrollLeft = Math.max(0, act.offsetLeft - 16);
+    if (this.afterTags) { this.afterTags(); this.afterTags = null; }
   },
 
   // dir: 1 / -1 — листаем на день вперёд/назад, "fade" — просто сменить.
@@ -3210,10 +3301,50 @@ const Page = {
     this.pickFor = this.tag;
     this.drawPicker("pg-tagpick", this.selTags, "compose");
     if (dir && !prefersReducedMotion()) {
+      // Смена дня/хештега: карточка въезжает, строки проявляются по очереди сверху вниз.
       const x = dir === "fade" ? 0 : dir * 24;
-      body.animate([{ opacity: 0, transform: `translate3d(${x}px,0,0)` }, { opacity: 1, transform: "none" }],
-        { duration: 220, easing: "cubic-bezier(.16, 1, .3, 1)" });
+      const ease = "cubic-bezier(.16, 1, .3, 1)";
+      body.animate([{ opacity: 0, transform: `translate3d(${x}px,0,0)` }, { opacity: 1, transform: "none" }], { duration: 240, easing: ease });
+      [...body.querySelectorAll(".pg-day-head, .pg-note")].slice(0, 10).forEach((r, i) =>
+        r.animate([{ opacity: 0, transform: "translate3d(0,6px,0)" }, { opacity: 1, transform: "none" }],
+          { duration: 260, delay: 40 + i * 28, easing: ease, fill: "backwards" }));
     }
+  },
+
+  // Строка плавно раскрывается по высоте (соседи и поле ввода сдвигаются без рывка).
+  growIn(row) {
+    if (!row || prefersReducedMotion()) return;
+    const h = row.getBoundingClientRect().height;
+    const ease = "cubic-bezier(.25, .9, .3, 1)";
+    row.animate([{ height: "0px", paddingTop: "0px", paddingBottom: "0px", overflow: "hidden" }, { height: h + "px", overflow: "hidden" }],
+      { duration: 260, easing: ease });
+    [...row.children].forEach(c => c.animate([{ opacity: 0, transform: "translate3d(0,-6px,0)" }, { opacity: 1, transform: "none" }],
+      { duration: 280, delay: 90, easing: ease, fill: "backwards" }));
+  },
+  // Строка уезжает влево, потом место под ней схлопывается.
+  collapseOut(row, done) {
+    if (!row || prefersReducedMotion()) { done(); return; }
+    const list = row.parentNode;
+    const target = list.children.length === 1 ? list : row;            // последняя строка дня — уходит вся карточка
+    const head = target === list && list.previousElementSibling && list.previousElementSibling.matches(".pg-day-head") ? list.previousElementSibling : null;
+    const h = target.getBoundingClientRect().height;
+    row.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translate3d(-40px,0,0)" }], { duration: 200, easing: "ease-in", fill: "forwards" })
+      .onfinish = () => {
+        target.style.overflow = "hidden";
+        target.animate([{ height: h + "px" }, { height: "0px", paddingTop: "0px", paddingBottom: "0px", marginTop: "0px", marginBottom: "0px", borderWidth: "0px" }],
+          { duration: 220, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" }).onfinish = done;
+        if (head) {
+          const hh = head.getBoundingClientRect().height;
+          head.style.overflow = "hidden";
+          head.animate([{ height: hh + "px", opacity: 1 }, { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", marginTop: "0px", marginBottom: "0px" }],
+            { duration: 220, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" });
+        }
+      };
+  },
+  row(id) { return document.querySelector(`#pg-body .pg-note[data-id="${CSS.escape(id)}"]`); },
+  pop(b) {
+    if (prefersReducedMotion()) return;
+    b.animate([{ transform: "scale(1)" }, { transform: "scale(1.1)" }, { transform: "scale(1)" }], { duration: 240, easing: "cubic-bezier(.3, 1.4, .5, 1)" });
   },
 
   dayLabel(key) {
@@ -3258,10 +3389,13 @@ const Page = {
     Store.save();
     input.value = "";
     this.selTags = new Set(this.tag ? [this.tag] : []);
+    const wasEmpty = !!document.querySelector("#pg-body .pg-empty");
     this.render();
-    const row = document.querySelector(`#pg-body .pg-note[data-id="${CSS.escape(n.id)}"]`);
-    if (row && !prefersReducedMotion()) row.animate([{ opacity: 0, transform: "translate3d(0,8px,0)" }, { opacity: 1, transform: "none" }],
-      { duration: 260, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    const row = this.row(n.id);
+    if (wasEmpty && row && !prefersReducedMotion()) {
+      row.closest(".pg-list").animate([{ opacity: 0, transform: "translate3d(0,8px,0) scale(.98)" }, { opacity: 1, transform: "none" }],
+        { duration: 300, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    } else this.growIn(row);
   },
 
   edit(id) {
@@ -3286,7 +3420,17 @@ const Page = {
     if (tags.length) n.tags = tags; else delete n.tags;
     Store.save();
     document.getElementById("note-dialog").close();
+    const old = this.row(n.id), h0 = old && old.getBoundingClientRect().height;
     this.render();
+    // Если текст стал длиннее/короче — строка плавно меняет высоту.
+    const r1 = this.row(n.id);
+    if (r1 && h0 && !prefersReducedMotion()) {
+      const h1 = r1.getBoundingClientRect().height;
+      if (Math.abs(h1 - h0) > 1) r1.animate([{ height: h0 + "px", overflow: "hidden" }, { height: h1 + "px", overflow: "hidden" }], { duration: 260, easing: "cubic-bezier(.25, .9, .3, 1)" });
+    }
+    // Изменённое дополнение мягко подсвечивается.
+    const row = this.row(n.id);
+    if (row && !prefersReducedMotion()) { row.classList.remove("is-flash"); row.offsetWidth; row.classList.add("is-flash"); }
   },
   deleteEdit() {
     const i = Store.data.notes.findIndex(x => x.id === this.editing);
@@ -3294,11 +3438,21 @@ const Page = {
     const [n] = Store.data.notes.splice(i, 1);
     Store.save();
     document.getElementById("note-dialog").close();
-    const row = document.querySelector(`#pg-body .pg-note[data-id="${CSS.escape(n.id)}"]`);
-    const done = () => { this.render(); toast("Дополнение удалено.", "Отменить", () => { Store.data.notes.push(n); Store.save(); this.render(); }); };
-    if (row && !prefersReducedMotion()) {
-      row.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translate3d(-40px,0,0)" }], { duration: 220, easing: "ease-in", fill: "forwards" }).onfinish = done;
-    } else done();
+    const done = () => {
+      this.render();
+      const empty = document.querySelector("#pg-body .pg-empty");
+      if (empty && !prefersReducedMotion()) empty.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+      toast("Дополнение удалено.", "Отменить", () => {
+        Store.data.notes.push(n); Store.save();
+        const wasEmpty = !!document.querySelector("#pg-body .pg-empty");
+        this.render();
+        const row = this.row(n.id);
+        if (wasEmpty && row && !prefersReducedMotion()) row.closest(".pg-list").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+        else this.growIn(row);
+      });
+    };
+    // Диалог закрывается своей анимацией — строка уходит после него.
+    setTimeout(() => this.collapseOut(this.row(n.id), done), prefersReducedMotion() ? 0 : 120);
   },
 
   // Открыть день и подсветить дополнение (из поиска).
