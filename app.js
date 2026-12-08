@@ -1508,11 +1508,13 @@ const DayStack = {
     this.holdOpen = false;
     this.save({ expanded: false });
     if (prefersReducedMotion() || !rows.length) { render(); return; }
-    const T = this.T, dur = T.move;
+    // Конец дня на Mac — в 2 раза медленнее (просьба владельца); «Свернуть» и телефон — как в эталоне.
+    const k = finale && animRate() < 1 ? 2 : 1;
+    const T = Object.fromEntries(Object.entries(this.T).map(([n, v]) => [n, v * k])), dur = T.move;
     const radius = getComputedStyle(rows[0].querySelector(".task-card")).borderRadius;
     const layer = this.overlay();
     const clones = rows.map((row, i) => this.cloneAt(layer, row, rows.length - i));
-    if (bar) { const b = this.cloneAt(layer, bar, 0); b.c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out", fill: "forwards" }); }
+    if (bar) { const b = this.cloneAt(layer, bar, 0); b.c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150 * k, easing: "ease-out", fill: "forwards" }); }
     const before = this.snapBelow();
     render();                                              // конечный вид: стопка (пока без надписи)
     const stack = list.querySelector(".day-stack");
@@ -1523,7 +1525,7 @@ const DayStack = {
     inner.forEach(x => {
       // Звезда «открывает глаз»: медленно растёт и разгорается, чуть позже надписи.
       if (x.classList.contains("day-stack-star")) x.animate([{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "none" }],
-        { duration: T.starIn, delay: T.label + 60, easing: "cubic-bezier(.25, .1, .25, 1)", fill: "backwards" });
+        { duration: T.starIn, delay: T.label + 60 * k, easing: "cubic-bezier(.25, .1, .25, 1)", fill: "backwards" });
       else x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.labelIn, delay: T.label, easing: "ease-out", fill: "backwards" });
     });
     clones.forEach(({ c, rr }, i) => {
@@ -1535,7 +1537,7 @@ const DayStack = {
         { duration: T.textOut, delay: T.text, easing: "ease-in-out", fill: "both" }));
     });
     // Копии к этому моменту совпадают с пустой стопкой пиксель в пиксель — убираем их без шва.
-    setTimeout(() => layer.remove(), T.text + T.textOut + 40);
+    setTimeout(() => layer.remove(), T.text + T.textOut + 40 * k);
   },
   // Тайминги по эталону (30 кадров/с, запись с Mac): одинаковые на всех устройствах.
   T: { move: 380, text: 0, textOut: 300, label: 620, labelIn: 220, starIn: 600 },
