@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612081534">
+  <link rel="stylesheet" href="style.css?v=202612081541">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -117,7 +117,8 @@
       </div>
       <div id="pg-body"></div>
       <div class="pg-compose card">
-        <textarea id="pg-input" rows="3" maxlength="5000" placeholder="Что нового? Можно добавить #тег"></textarea>
+        <textarea id="pg-input" rows="3" maxlength="5000" placeholder="Что нового?"></textarea>
+        <div class="pg-tagpick" id="pg-tagpick" aria-label="Хештеги"></div>
         <div class="pg-compose-foot">
           <span class="pg-hint" id="pg-hint"></span>
           <button type="button" class="btn primary small" id="pg-add">Добавить</button>
@@ -423,11 +424,30 @@
         <span>Текст</span>
         <textarea id="note-text" rows="5" maxlength="5000"></textarea>
       </label>
+      <div class="field">
+        <span>Хештеги</span>
+        <div class="pg-tagpick" id="note-tagpick"></div>
+      </div>
       <div class="actions">
         <button type="button" class="btn danger" id="note-delete">Удалить</button>
         <span class="spacer"></span>
         <button type="button" class="btn" id="note-cancel">Отмена</button>
         <button type="button" class="btn primary" id="note-save">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="tag-dialog" aria-labelledby="tag-title">
+    <form method="dialog" id="tag-form">
+      <h2 id="tag-title" tabindex="-1">Новый хештег</h2>
+      <label class="field">
+        <span>Название</span>
+        <input type="text" id="tag-name" maxlength="40" placeholder="например, работа" autocomplete="off" autocapitalize="none">
+      </label>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="tag-cancel">Отмена</button>
+        <button type="button" class="btn primary" id="tag-save">Добавить</button>
       </div>
     </form>
   </dialog>
@@ -444,8 +464,8 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="config.js?v=202612081534"></script>
-  <script src="app.js?v=202612081534"></script>
-  <script src="sync.js?v=202612081534"></script>
+  <script src="config.js?v=202612081541"></script>
+  <script src="app.js?v=202612081541"></script>
+  <script src="sync.js?v=202612081541"></script>
 </body>
 </html>

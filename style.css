@@ -1277,3 +1277,14 @@ html[data-style="rude"] .pg-chip[aria-pressed="true"] { background: var(--accent
 }
 .cal-day.is-selected.has-dot::after { background: var(--on-accent); }
 @media (min-width: 768px) { .pg-cal { max-width: 380px; } }
+/* Прикреплённые хештеги */
+.pg-tagpick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pg-chip.small { height: 28px; padding: 0 10px; font-size: 13px; border-radius: 14px; }
+.pg-main { min-width: 0; }
+.pg-note-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.pg-tag-pill {
+  height: 22px; padding: 0 8px; border-radius: 11px; border: 0; cursor: pointer;
+  background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 12px; font-weight: 500;
+}
+html[data-style="rude"] .pg-tag-pill { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+#note-tagpick { margin-top: 0; }

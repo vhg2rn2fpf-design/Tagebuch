@@ -3007,14 +3007,22 @@ const Page = {
   tag: null,                 // выбранный хештег (в нижнем регистре, с #) или null
   editing: null,
 
-  tagsOf(text) { return [...new Set((String(text).match(TAG_RE) || []).map(t => t.toLowerCase()))]; },
+  // Хештеги прикрепляются к дополнению кнопками (note.tags = ["#работа", …]), в тексте их писать не нужно.
+  tagsOf(n) { return n.tags || []; },
+  normTag(raw) {
+    const t = String(raw).trim().toLowerCase().replace(/^#+/, "").replace(/\s+/g, "_").replace(/[^\p{L}\p{N}_-]/gu, "");
+    return t ? "#" + t : "";
+  },
+  selTags: new Set(),        // хештеги, выбранные для нового дополнения
+  editTags: new Set(),       // хештеги в окне правки
+  tagTarget: "compose",      // куда добавить новый хештег: compose | edit
   live() { return Store.data.notes.filter(n => !n.deleted); },
   byTime(a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; },
   notesOn(key) { return this.live().filter(n => n.date === key).sort(this.byTime); },
   // Все хештеги: часто используемые и свежие — первыми.
   allTags() {
     const m = new Map();
-    for (const n of this.live()) for (const t of this.tagsOf(n.text)) {
+    for (const n of this.live()) for (const t of this.tagsOf(n)) {
       const x = m.get(t) || { tag: t, count: 0, last: "" };
       x.count++; if (n.at > x.last) x.last = n.at;
       m.set(t, x);
@@ -3022,16 +3030,21 @@ const Page = {
     return [...m.values()].sort((a, b) => b.last.localeCompare(a.last) || b.count - a.count);
   },
 
-  // Перенос: темы из первой версии Page становятся хештегами.
+  // Перенос: темы первой версии и #хештеги, написанные в тексте, становятся прикреплёнными хештегами.
   migrate() {
     let changed = false;
     for (const n of Store.data.notes) {
-      if (n.topic) {
-        const t = "#" + n.topic.trim().toLowerCase().replace(/\s+/g, "_");
-        if (!this.tagsOf(n.text).includes(t)) n.text = `${n.text} ${t}`;
+      const tags = new Set(n.tags || []);
+      if (n.topic) tags.add(this.normTag(n.topic));
+      const inText = String(n.text).match(TAG_RE) || [];
+      inText.forEach(t => tags.add(t.toLowerCase()));
+      if (inText.length) n.text = n.text.replace(TAG_RE, "").replace(/[ \t]{2,}/g, " ").replace(/ +\n/g, "\n").trim() || n.text;
+      if ("topic" in n) delete n.topic;
+      const arr = [...tags].filter(Boolean);
+      if (inText.length || n.topic !== undefined || JSON.stringify(arr) !== JSON.stringify(n.tags || [])) {
+        if (arr.length) n.tags = arr; else delete n.tags;
         changed = true;
       }
-      if ("topic" in n) { delete n.topic; changed = true; }
     }
     if (changed) Store.save();
   },
@@ -3060,6 +3073,9 @@ const Page = {
       if (t) { e.stopPropagation(); this.setTag(t.dataset.tag); }
     }, true);
 
+    $("tag-cancel").addEventListener("click", () => $("tag-dialog").close());
+    $("tag-save").addEventListener("click", () => this.createTag());
+    $("tag-form").addEventListener("submit", e => { e.preventDefault(); this.createTag(); });
     $("note-cancel").addEventListener("click", () => $("note-dialog").close());
     $("note-save").addEventListener("click", () => this.saveEdit());
     $("note-delete").addEventListener("click", () => this.deleteEdit());
@@ -3096,6 +3112,38 @@ const Page = {
     return span;
   },
 
+  // Ряд кнопок-хештегов: нажатие прикрепляет/открепляет, «+ хештег» — новый.
+  drawPicker(boxId, set, target) {
+    const box = document.getElementById(boxId);
+    const tags = [...new Set([...this.allTags().map(t => t.tag), ...set])];
+    const items = tags.map(t => {
+      const b = el("button", "pg-chip small", t);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(set.has(t)));
+      b.addEventListener("click", () => {
+        if (set.has(t)) set.delete(t); else set.add(t);
+        b.setAttribute("aria-pressed", String(set.has(t)));
+      });
+      return b;
+    });
+    const add = el("button", "pg-chip small is-new", "+ хештег");
+    add.type = "button";
+    add.addEventListener("click", () => {
+      this.tagTarget = target;
+      document.getElementById("tag-name").value = "";
+      document.getElementById("tag-dialog").showModal();
+      document.getElementById("tag-name").focus();
+    });
+    box.replaceChildren(...items, add);
+  },
+  createTag() {
+    const t = this.normTag(document.getElementById("tag-name").value);
+    if (!t) { document.getElementById("tag-name").focus(); return; }
+    document.getElementById("tag-dialog").close();
+    if (this.tagTarget === "edit") { this.editTags.add(t); this.drawPicker("note-tagpick", this.editTags, "edit"); }
+    else { this.selTags.add(t); this.drawPicker("pg-tagpick", this.selTags, "compose"); }
+  },
+
   renderTags() {
     const box = document.getElementById("pg-tags");
     const tags = this.allTags();
@@ -3125,7 +3173,7 @@ const Page = {
     const body = $("pg-body");
     const frag = [];
     if (this.tag) {
-      const notes = this.live().filter(n => this.tagsOf(n.text).includes(this.tag)).sort((a, b) => this.byTime(b, a));
+      const notes = this.live().filter(n => this.tagsOf(n).includes(this.tag)).sort((a, b) => this.byTime(b, a));
       $("pg-title").textContent = this.tag;
       const k = notes.length, w = k % 10 === 1 && k % 100 !== 11 ? "дополнение" : [2, 3, 4].includes(k % 10) && ![12, 13, 14].includes(k % 100) ? "дополнения" : "дополнений";
       $("pg-weekday").textContent = `${k} ${w}`;
@@ -3143,7 +3191,7 @@ const Page = {
         }
         list.append(this.noteRow(n));
       }
-      $("pg-hint").textContent = `Попадёт в запись за сегодня с ${this.tag}`;
+      $("pg-hint").textContent = "Попадёт в запись за сегодня";
     } else {
       const d = parseDateKey(this.date), yest = dateKey(addDays(new Date(), -1));
       $("pg-title").textContent = this.date === today ? "Сегодня" : this.date === yest ? "Вчера"
@@ -3157,6 +3205,10 @@ const Page = {
       $("pg-hint").textContent = this.date === today ? "" : "Дополнение к записи за этот день";
     }
     body.replaceChildren(...frag);
+    if (this.tag && this.pickFor !== this.tag) { this.selTags = new Set([this.tag]); }
+    if (!this.tag && this.pickFor) this.selTags = new Set();
+    this.pickFor = this.tag;
+    this.drawPicker("pg-tagpick", this.selTags, "compose");
     if (dir && !prefersReducedMotion()) {
       const x = dir === "fade" ? 0 : dir * 24;
       body.animate([{ opacity: 0, transform: `translate3d(${x}px,0,0)` }, { opacity: 1, transform: "none" }],
@@ -3175,7 +3227,20 @@ const Page = {
     const li = el("li", "pg-note");
     li.dataset.id = n.id;
     li.tabIndex = 0;
-    li.append(el("span", "pg-time", new Date(n.at).toTimeString().slice(0, 5)), this.richText(n.text));
+    const main = el("div", "pg-main");
+    main.append(el("span", "pg-text", n.text));
+    const tags = this.tagsOf(n);
+    if (tags.length) {
+      const row = el("div", "pg-note-tags");
+      for (const t of tags) {
+        const b = el("button", "pg-tag-pill", t);
+        b.type = "button";
+        b.addEventListener("click", e => { e.stopPropagation(); this.setTag(t); });
+        row.append(b);
+      }
+      main.append(row);
+    }
+    li.append(el("span", "pg-time", new Date(n.at).toTimeString().slice(0, 5)), main);
     li.addEventListener("click", () => this.edit(n.id));
     li.addEventListener("keydown", e => { if (e.key === "Enter") this.edit(n.id); });
     return li;
@@ -3183,15 +3248,16 @@ const Page = {
 
   add() {
     const input = document.getElementById("pg-input");
-    let text = input.value.trim();
+    const text = input.value.trim();
     if (!text) { input.focus(); return; }
-    // Внутри хештега — запись за сегодня, хештег добавляется сам, если его нет в тексте.
+    // Внутри хештега — запись за сегодня, этот хештег уже выбран.
     const date = this.tag ? dateKey() : this.date;
-    if (this.tag && !this.tagsOf(text).includes(this.tag)) text = `${text} ${this.tag}`;
-    const n = { id: uid(), date, text, at: new Date().toISOString() };
+    const tags = [...this.selTags];
+    const n = { id: uid(), date, text, at: new Date().toISOString(), ...(tags.length ? { tags } : {}) };
     Store.data.notes.push(n);
     Store.save();
     input.value = "";
+    this.selTags = new Set(this.tag ? [this.tag] : []);
     this.render();
     const row = document.querySelector(`#pg-body .pg-note[data-id="${CSS.escape(n.id)}"]`);
     if (row && !prefersReducedMotion()) row.animate([{ opacity: 0, transform: "translate3d(0,8px,0)" }, { opacity: 1, transform: "none" }],
@@ -3205,6 +3271,8 @@ const Page = {
     const at = new Date(n.at);
     document.getElementById("note-meta").textContent = `Запись за ${this.dayLabel(n.date).toLowerCase()} · добавлено ${at.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} в ${at.toTimeString().slice(0, 5)}`;
     document.getElementById("note-text").value = n.text;
+    this.editTags = new Set(this.tagsOf(n));
+    this.drawPicker("note-tagpick", this.editTags, "edit");
     document.getElementById("note-dialog").showModal();
     document.getElementById("note-title").focus({ preventScroll: true });
   },
@@ -3214,6 +3282,8 @@ const Page = {
     if (!n) return;
     if (!text) { document.getElementById("note-text").focus(); return; }
     n.text = text;
+    const tags = [...this.editTags];
+    if (tags.length) n.tags = tags; else delete n.tags;
     Store.save();
     document.getElementById("note-dialog").close();
     this.render();
@@ -3366,10 +3436,10 @@ const Search = {
     const LIMIT = 40;
     const groups = [];
     // Записи дня
-    const notes = Store.data.notes.filter(n => !n.deleted && this.norm(n.text).includes(q))
+    const notes = Store.data.notes.filter(n => !n.deleted && (this.norm(n.text).includes(q) || this.norm((n.tags || []).join(" ")).includes(q)))
       .sort((a, b) => (a.at > b.at ? -1 : 1));
     if (notes.length) groups.push(["Записи", notes.slice(0, LIMIT).map(n =>
-      this.item(`${this.humanDate(n.date)} · ${new Date(n.at).toTimeString().slice(0, 5)}`, n.text, q, () => Page.open(n.date, n.id)))]);
+      this.item(`${this.humanDate(n.date)} · ${new Date(n.at).toTimeString().slice(0, 5)}${n.tags ? " · " + n.tags.join(" ") : ""}`, n.text, q, () => Page.open(n.date, n.id)))]);
     // Выводы и комментарии
     const occ = [];
     for (const o of Store.data.occurrences) {
