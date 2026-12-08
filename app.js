@@ -1663,7 +1663,7 @@ const ACCENTS = [
 const Settings = {
   KEY: "planner.settings",
   data: null,
-  defaults: { mode: "auto", lightShade: "light", darkShade: "dark", accent: "#2f6fed", notifications: false, hintSeen: false, motion: "on", emoji: true },
+  defaults: { mode: "auto", lightShade: "light", darkShade: "dark", accent: "#2f6fed", style: "default", notifications: false, hintSeen: false, motion: "on", emoji: true },
 
   load() {
     try { this.data = { ...this.defaults, ...JSON.parse(localStorage.getItem(this.KEY) || "{}") }; }
@@ -1682,10 +1682,14 @@ const Settings = {
     const dark = this.isDark();
     h.dataset.theme = dark ? "dark" : "light";
     h.dataset.shade = dark ? this.data.darkShade : this.data.lightShade;
-    h.style.setProperty("--accent", this.data.accent);
+    // Тема «Valise»: строгая, белый фон + чёрный акцент (в тёмном режиме наоборот). Свои оттенки и акцент не применяются.
+    const valise = this.data.style === "valise";
+    h.dataset.style = valise ? "valise" : "default";
+    const accent = valise ? (dark ? "#f5f5f5" : "#0a0a0a") : this.data.accent;
+    h.style.setProperty("--accent", accent);
     const m = this.data.motion;
     h.dataset.motion = (m === "off" || (m === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches)) ? "off" : "on";
-    h.style.setProperty("--on-accent", isLight(this.data.accent) ? "#1c1c1e" : "#ffffff");
+    h.style.setProperty("--on-accent", isLight(accent) ? (valise ? "#000000" : "#1c1c1e") : "#ffffff");
     // Цвет строки состояния браузера/iPhone = цвет фона.
     requestAnimationFrame(() => {
       document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body).backgroundColor;
@@ -1705,6 +1709,8 @@ const Settings = {
       b.addEventListener("click", () => this.set({ mode: b.dataset.mode })));
     document.querySelectorAll("#motion-control [data-motion]").forEach(b =>
       b.addEventListener("click", () => this.set({ motion: b.dataset.motion })));
+    document.querySelectorAll("#style-control [data-style]").forEach(b =>
+      b.addEventListener("click", () => this.set({ style: b.dataset.style })));
 
     const swatch = (shade, key, theme) => {
       const b = el("button", "swatch");
@@ -1763,6 +1769,12 @@ const Settings = {
     const modes = [...document.querySelectorAll("#mode-control [data-mode]")];
     modes.forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === d.mode)));
     document.querySelector("#mode-control .seg-thumb").style.setProperty("--i", modes.findIndex(b => b.dataset.mode === d.mode));
+    const styles = [...document.querySelectorAll("#style-control [data-style]")];
+    styles.forEach(b => b.setAttribute("aria-checked", String(b.dataset.style === d.style)));
+    document.querySelector("#style-control .seg-thumb").style.setProperty("--i", Math.max(0, styles.findIndex(b => b.dataset.style === d.style)));
+    const valise = d.style === "valise";
+    document.querySelectorAll(".setting.color-only").forEach(x => { x.hidden = valise; });
+    document.getElementById("style-hint").textContent = valise ? "Строгий стиль: белый фон и чёрный акцент, в тёмном режиме — наоборот. Цвета задаёт тема." : "";
     const motions = [...document.querySelectorAll("#motion-control [data-motion]")];
     motions.forEach(b => b.setAttribute("aria-checked", String(b.dataset.motion === d.motion)));
     document.querySelector("#motion-control .seg-thumb").style.setProperty("--i", motions.findIndex(b => b.dataset.motion === d.motion));

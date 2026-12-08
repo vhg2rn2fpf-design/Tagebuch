@@ -1099,3 +1099,39 @@ html[data-motion="off"] .ds-day.is-selected:not(.is-today) { background: var(--a
   background: radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, transparent), transparent 70%);
 }
 .day-stack.edges-in::before, .day-stack.edges-in::after { animation: fade-up .3s ease-out both; }
+
+/* ================= Тема «Valise»: строго, белый фон, чёрный акцент ================= */
+html[data-style="valise"][data-theme="light"] {
+  --bg: #ffffff; --surface: #ffffff; --text: #0a0a0a; --muted: #707070;
+  --line: #e8e8e8; --card-border: #dedede;
+  --accent-soft: #f2f2f2; --done: #0a0a0a; --danger: #b3261e;
+}
+html[data-style="valise"][data-theme="dark"] {
+  --bg: #000000; --surface: #0a0a0a; --text: #f5f5f5; --muted: #8c8c8c;
+  --line: #222222; --card-border: #2b2b2b;
+  --accent-soft: #1d1d1d; --done: #f5f5f5; --danger: #ff6b5e;
+}
+html[data-style="valise"] { --radius: 6px; }
+/* Галочка — цвета фона на чёрном (белом) кружке */
+html[data-style="valise"] .status path { stroke: var(--bg); }
+html[data-style="valise"] .task.is-done .status { border-radius: 4px; }
+/* Ровные углы везде */
+html[data-style="valise"] :is(.btn, .add-btn, .freq-btn, .once-date, .cal, .del-sheet, .toast, .h-list, .banner, .hint,
+  .card, .field input, .field select, .field textarea, .view-edit, .chip span, .segmented, .seg-thumb, .swatch-preview,
+  .wheel, .goal-row, .task-goal, .day-stack-card, .sync-input, .tab) { border-radius: 6px; }
+html[data-style="valise"] .sheet { border-radius: 10px; }
+html[data-style="valise"] :is(.ds-day, .cal-day, .ds-pill) { border-radius: 6px; }
+html[data-style="valise"] .day-stack::before, html[data-style="valise"] .day-stack::after { border-radius: 0 0 6px 6px; }
+/* Строгая типографика: плотные заголовки, подписи капслоком */
+html[data-style="valise"] .page-head h1 { letter-spacing: -.03em; font-weight: 800; }
+html[data-style="valise"] :is(.group-title, .up-head .h-sub, .page-date) { letter-spacing: .08em; }
+html[data-style="valise"] .up-head { text-transform: uppercase; font-size: 13px; letter-spacing: .08em; }
+html[data-style="valise"] #view-tasks.is-day-done .is-tomorrow .up-head { font-size: 15px; }
+/* Тонкие линии вместо теней и заливок */
+html[data-style="valise"] .task-card { box-shadow: none !important; }
+html[data-style="valise"] .task.is-next .task-card { border-color: var(--text); border-width: 1.5px; }
+html[data-style="valise"] .add-btn { border-style: solid; border-width: 1px; }
+html[data-style="valise"] .hint { background: var(--surface); border: 1px solid var(--card-border); }
+/* Переключатель темы — на два положения */
+#style-control { grid-template-columns: repeat(2, 1fr); }
+#style-control .seg-thumb { width: calc((100% - 6px) / 2); }

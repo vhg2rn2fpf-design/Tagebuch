@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612081043">
+  <link rel="stylesheet" href="style.css?v=202612081046">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -107,6 +107,15 @@
       <h3 class="group-title">Оформление</h3>
       <div class="card settings">
         <div class="setting">
+          <span class="setting-label">Тема</span>
+          <div class="segmented" id="style-control" role="radiogroup" aria-label="Тема">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button type="button" role="radio" data-style="default">Обычная</button>
+            <button type="button" role="radio" data-style="valise">Valise</button>
+          </div>
+          <span class="setting-hint" id="style-hint"></span>
+        </div>
+        <div class="setting">
           <span class="setting-label">Режим</span>
           <div class="segmented" id="mode-control" role="radiogroup" aria-label="Режим">
             <span class="seg-thumb" aria-hidden="true"></span>
@@ -115,15 +124,15 @@
             <button type="button" role="radio" data-mode="dark">Тёмный</button>
           </div>
         </div>
-        <div class="setting">
+        <div class="setting color-only">
           <span class="setting-label">Светлый фон</span>
           <div class="swatches" id="light-shades" role="radiogroup" aria-label="Светлый фон"></div>
         </div>
-        <div class="setting">
+        <div class="setting color-only">
           <span class="setting-label">Тёмный фон</span>
           <div class="swatches" id="dark-shades" role="radiogroup" aria-label="Тёмный фон"></div>
         </div>
-        <div class="setting">
+        <div class="setting color-only">
           <span class="setting-label">Цвет акцентов</span>
           <div class="accents" id="accents" role="radiogroup" aria-label="Цвет акцентов"></div>
         </div>
@@ -376,8 +385,8 @@
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="vendor/supabase.js"></script>
-  <script src="config.js?v=202612081043"></script>
-  <script src="app.js?v=202612081043"></script>
-  <script src="sync.js?v=202612081043"></script>
+  <script src="config.js?v=202612081046"></script>
+  <script src="app.js?v=202612081046"></script>
+  <script src="sync.js?v=202612081046"></script>
 </body>
 </html>
