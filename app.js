@@ -1251,8 +1251,28 @@ function undoTask(taskId) {
   if (!o) return;
   Object.assign(o, { status: "planned", startedAt: null, finishedAt: null });
   Store.save();
-  render();
-  toast("Задача снова в плане.");
+  // Обратная анимация: зачёркивание уходит, галочка «стирается», кружок гаснет, карточка светлеет.
+  const row = document.querySelector(`#task-list .task[data-id="${CSS.escape(taskId)}"]`);
+  const after = () => {
+    render();
+    toast("Задача снова в плане.");
+    const nr = document.querySelector(`#task-list .task[data-id="${CSS.escape(taskId)}"] .task-card`);
+    if (nr && !prefersReducedMotion()) nr.animate([{ transform: "scale(.98)" }, { transform: "scale(1.01)", offset: .5 }, { transform: "none" }],
+      { duration: 320 / animRate(), easing: "ease-out" });
+  };
+  if (!row || prefersReducedMotion()) return after();
+  if (openRow === row) { openRow = null; }
+  const r = animRate(), d = 360 / r;
+  const card = row.querySelector(".task-card");
+  card.style.transition = EASE; card.style.transform = "";       // закрыть свайп
+  const title = row.querySelector(".task-title span");
+  const status = row.querySelector(".status");
+  const path = row.querySelector(".status path");
+  if (title) title.animate([{ backgroundSize: "100% 1.5px" }, { backgroundSize: "0% 1.5px" }], { duration: d * .8, easing: "ease-in", fill: "forwards" });
+  if (path) path.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: 20 }], { duration: d * .6, easing: "ease-in", fill: "forwards" });
+  if (status) status.animate([{ transform: "scale(1)" }, { transform: "scale(.7)", backgroundColor: "transparent", borderColor: "var(--line)" }, { transform: "scale(1)", backgroundColor: "transparent", borderColor: "var(--line)" }],
+    { duration: d, delay: d * .3, easing: "ease-in-out", fill: "forwards" });
+  card.animate([{ opacity: .7 }, { opacity: 1 }], { duration: d, delay: d * .3, fill: "forwards" }).onfinish = after;
 }
 
 // «Завершить»: сначала обязательный вывод, потом (если пусто) комментарий на следующую дату.
@@ -1354,53 +1374,79 @@ const DayStack = {
     });
   },
 
-  collapse(onDone) {
+  // Карточки поднимаются и складываются ЗА верхнюю (нижние — под ней, со сдвигом краёв, как колода).
+  // finale = true: потом гаснет текст верхней карточки, проявляется «День завершён», и мерцанием — звезда.
+  collapse(finale = false) {
     const list = document.getElementById("task-list");
-    const rows = [...list.children];
-    const top = list.getBoundingClientRect().top;
+    const rows = [...list.children].filter(x => x.classList.contains("task"));
+    const bar = list.querySelector(".day-stack-bar");
     const finish = () => {
       this.holdOpen = false;
       this.save({ expanded: false });
+      const firstH = rows[0] ? rows[0].offsetHeight : 0;
       this.flipBelow(() => render());
       const stack = list.querySelector(".day-stack");
-      if (stack && !prefersReducedMotion()) stack.animate([{ transform: "scale(.96)", opacity: .6 }, { transform: "none", opacity: 1 }],
-        { duration: 360 / animRate(), easing: "cubic-bezier(.16, 1, .3, 1)" });
-      if (onDone) onDone();
+      if (!stack || prefersReducedMotion()) return;
+      const r = animRate();
+      const card = stack.querySelector(".day-stack-card");
+      // Высота верхней карточки плавно переходит в высоту стопки.
+      if (firstH) card.animate([{ height: firstH + "px" }, { height: card.offsetHeight + "px" }], { duration: 320 / r, easing: "cubic-bezier(.16, 1, .3, 1)" });
+      stack.classList.add("edges-in");
+      if (!finale) return;
+      const body = stack.querySelector(".day-stack-body"), chev = stack.querySelector(".day-stack-chev"), star = stack.querySelector(".day-stack-star");
+      body.animate([{ opacity: 0, transform: "translate3d(0,4px,0)" }, { opacity: 1, transform: "none" }],
+        { duration: 520 / r, delay: 120 / r, easing: "ease-out", fill: "backwards" });
+      chev.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 / r, delay: 400 / r, fill: "backwards" });
+      // Звезда — мерцанием: вспыхивает, гаснет, снова вспыхивает и остаётся.
+      star.animate([
+        { opacity: 0, transform: "scale(.5) rotate(-30deg)" },
+        { opacity: 1, transform: "scale(1.15) rotate(0deg)", offset: .25 },
+        { opacity: .25, transform: "scale(.9)", offset: .45 },
+        { opacity: 1, transform: "scale(1.08)", offset: .65 },
+        { opacity: .55, transform: "scale(.97)", offset: .8 },
+        { opacity: 1, transform: "scale(1)" },
+      ], { duration: 1100 / r, delay: 650 / r, easing: "ease-in-out", fill: "backwards" });
+      const glow = el("span", "star-glow");
+      star.append(glow);
+      glow.animate([{ opacity: 0, transform: "scale(.4)" }, { opacity: .55, transform: "scale(1.6)", offset: .35 }, { opacity: 0, transform: "scale(2.2)" }],
+        { duration: 900 / r, delay: 700 / r, easing: "ease-out", fill: "both" }).onfinish = () => glow.remove();
     };
-    if (prefersReducedMotion()) return finish();
+    if (prefersReducedMotion() || !rows.length) return finish();
     const r = animRate();
+    if (bar) bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 / r, fill: "forwards" });
+    const top = rows[0].getBoundingClientRect().top;
+    rows.forEach((row, i) => { row.style.position = "relative"; row.style.zIndex = String(rows.length - i); });
     let left = rows.length;
-    if (!left) return finish();
+    const done = () => {
+      if (--left) return;
+      if (!finale) return finish();
+      // Сложились — текст верхней карточки гаснет, потом подменяем её стопкой.
+      const content = [...rows[0].querySelectorAll(".task-card > *")];
+      let n = content.length;
+      if (!n) return finish();
+      content.forEach(c => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260 / r, easing: "ease-in", fill: "forwards" })
+        .onfinish = () => { if (--n === 0) finish(); });
+    };
     rows.forEach((row, i) => {
-      const dy = top - row.getBoundingClientRect().top;
+      const k = Math.min(i, 2);
+      const h0 = rows[0].offsetHeight, hi = row.offsetHeight;
+      // Нижние уходят под верхнюю: их низ выглядывает на 6/12 px, ширина чуть меньше.
+      const dy = top - row.getBoundingClientRect().top + (h0 - hi) + k * 6;
       row.animate([
-        { transform: "none", opacity: 1 },
-        { transform: `translate3d(0,${dy}px,0) scale(${1 - Math.min(i, 3) * 0.03})`, opacity: i ? 0 : 1 },
-      ], { duration: 380 / r, delay: (rows.length - 1 - Math.min(i, rows.length - 1)) * 18 / r, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" })
-        .onfinish = () => { if (--left === 0) finish(); };
+        { transform: "translate3d(0,0,0)", opacity: 1 },
+        { transform: `translate3d(0,${dy}px,0) scale(${1 - k * 0.035})`, opacity: i > 2 ? 0 : 1 },
+      ], { duration: 560 / r, delay: i * 40 / r, easing: "cubic-bezier(.5, 0, .2, 1)", fill: "forwards" }).onfinish = done;
+      // Карточки становятся непрозрачными (чтобы не просвечивали), у нижних гаснет содержимое — видны только края.
+      const card = row.querySelector(".task-card");
+      card.animate([{ opacity: getComputedStyle(card).opacity }, { opacity: 1 }], { duration: 200 / r, fill: "forwards" });
+      if (i > 0) [...card.children].forEach(c => c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 / r, delay: i * 40 / r, fill: "forwards" }));
     });
   },
 
-  // Последняя задача выполнена: звезда, потом сборка в стопку.
+  // Последняя задача выполнена: дождаться анимации галочки, потом сложить в стопку.
   finale() {
     if (prefersReducedMotion()) { this.holdOpen = false; render(); return; }
-    const r = animRate();
-    setTimeout(() => {
-      const view = document.getElementById("view-tasks");
-      const list = document.getElementById("task-list");
-      const star = el("div", "finale-star");
-      star.innerHTML = STAR_SVG;
-      const lr = list.getBoundingClientRect(), vr = view.getBoundingClientRect();
-      star.style.top = `${Math.max(0, lr.top - vr.top + Math.min(lr.height, 300) / 2 - 48)}px`;
-      view.append(star);
-      star.animate([
-        { transform: "scale(.2) rotate(-90deg)", opacity: 0 },
-        { transform: "scale(1.1) rotate(10deg)", opacity: 1, offset: .45 },
-        { transform: "scale(1) rotate(0deg)", opacity: 1, offset: .7 },
-        { transform: "scale(1.5) rotate(45deg)", opacity: 0 },
-      ], { duration: 1300 / r, easing: "cubic-bezier(.3, .7, .3, 1)" }).onfinish = () => star.remove();
-      setTimeout(() => this.collapse(), 700 / r);
-    }, 1150 / r);                                  // дать доиграть анимации галочки
+    setTimeout(() => this.collapse(true), 1150 / animRate());
   },
 };
 

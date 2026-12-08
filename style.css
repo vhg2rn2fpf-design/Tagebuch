@@ -1093,3 +1093,9 @@ html[data-motion="off"] .ds-day.is-selected:not(.is-today) { background: var(--a
 /* Завтра — на первый план, когда день закрыт */
 #view-tasks.is-day-done .is-tomorrow .up-head { color: var(--accent); font-size: 20px; }
 #view-tasks.is-day-done .is-tomorrow .task-card { opacity: 1; }
+.day-stack-star { position: relative; }
+.star-glow {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, transparent), transparent 70%);
+}
+.day-stack.edges-in::before, .day-stack.edges-in::after { animation: fade-up .3s ease-out both; }
