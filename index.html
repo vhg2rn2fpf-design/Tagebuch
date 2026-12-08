@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Ежедневник">
   <title>Ежедневник</title>
-  <link rel="stylesheet" href="style.css?v=202612080540">
+  <link rel="stylesheet" href="style.css?v=202612080559">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -165,20 +165,18 @@
       </label>
 
       <fieldset class="field">
-        <legend id="days-legend">Дни повтора</legend>
-        <div id="repeat-box">
+        <legend id="days-legend">Дата</legend>
+        <div id="once-box">
+          <input type="date" name="onceDate" class="once-date">
+          <button type="button" class="freq-btn" id="repeat-btn">Выбрать частоту <span aria-hidden="true">›</span></button>
+        </div>
+        <div id="repeat-box" hidden>
           <div class="chips" id="days"></div>
           <div class="presets">
             <button type="button" class="link-btn" data-preset="all">каждый день</button>
             <button type="button" class="link-btn" data-preset="weekdays">будни</button>
             <button type="button" class="link-btn" data-preset="weekend">выходные</button>
-            <button type="button" class="link-btn once-btn" id="once-btn">единоразово</button>
-          </div>
-        </div>
-        <div id="once-box" hidden>
-          <input type="date" name="onceDate" class="once-date">
-          <div class="presets">
-            <button type="button" class="link-btn" id="repeat-btn">← повторять по дням</button>
+            <button type="button" class="link-btn once-btn" id="once-btn">один раз</button>
           </div>
         </div>
       </fieldset>
@@ -193,27 +191,25 @@
         </div>
       </div>
 
-      <div class="row">
-        <label class="field">
-          <span>Длительность</span>
-          <select name="duration"></select>
-        </label>
-        <label class="field">
-          <span>Напоминание</span>
-          <select name="remindBefore"></select>
-        </label>
-      </div>
-
-      <label class="field" id="goal-field" hidden>
-        <span>Цель</span>
-        <select name="goalId"></select>
-      </label>
+      <details class="more" id="more-box">
+        <summary><span>Ещё</span> <span class="more-sum" id="more-sum"></span></summary>
+        <div class="row">
+          <label class="field">
+            <span>Длительность</span>
+            <select name="duration"></select>
+          </label>
+          <label class="field">
+            <span>Напоминание</span>
+            <select name="remindBefore"></select>
+          </label>
+        </div>
 
       <div class="field" id="comment-field" hidden>
         <span>Комментарий на дату</span>
         <select name="commentDate"></select>
         <textarea name="comment" rows="2" maxlength="1000" placeholder="Что учесть в этот день"></textarea>
       </div>
+      </details>
 
       <p class="form-error" id="form-error" role="alert"></p>
 
@@ -276,7 +272,15 @@
         <span>Комментарий</span>
         <textarea name="comment" rows="3" maxlength="2000" placeholder="Зачем эта цель, как понять, что достигнута"></textarea>
       </label>
-      <div class="goal-linked" id="goal-linked" hidden></div>
+      <div class="goal-linked" id="goal-linked">
+        <span class="view-label">Задачи этой цели</span>
+        <ul id="goal-tasks"></ul>
+        <div class="goal-link-actions">
+          <button type="button" class="link-btn" id="goal-new-task">+ Новая задача</button>
+          <button type="button" class="link-btn" id="goal-pick-task">Выбрать из существующих</button>
+        </div>
+        <div class="goal-picker" id="goal-picker" hidden></div>
+      </div>
       <p class="form-error" id="goal-error" role="alert"></p>
       <div class="actions">
         <button type="button" class="btn danger" id="goal-delete" hidden>Удалить</button>
@@ -302,6 +306,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="app.js?v=202612080540"></script>
+  <script src="app.js?v=202612080559"></script>
 </body>
 </html>

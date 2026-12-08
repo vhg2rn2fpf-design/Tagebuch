@@ -661,7 +661,7 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 .ds-title { font-size: 15px; font-weight: 600; }
 .date-strip {
   flex: 1; min-width: 0;
-  display: flex; align-items: center; gap: 4px;
+  display: flex; align-items: center; gap: 14px;
   overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
   padding: 6px 16px 8px;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
@@ -898,3 +898,44 @@ html[data-theme="light"] .toast-action { color: color-mix(in srgb, var(--accent)
 .up-day.is-yesterday .up-head { color: var(--muted); }
 .task.is-past .task-card { opacity: .65; cursor: default; }
 .task.is-past.is-done .task-card { cursor: pointer; }
+
+.ds-spacer { flex: 0 0 calc(100% - 60px); }
+
+/* Форма задачи: дата / частота, «Ещё» */
+#once-box { display: flex; gap: 10px; align-items: center; }
+#once-box .once-date { flex: 1; min-width: 0; }
+.freq-btn {
+  flex: 0 0 auto; height: 44px; padding: 0 14px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--accent);
+  font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+}
+.freq-btn:hover { border-color: var(--accent); }
+.more { margin: 0 0 12px; }
+.more summary {
+  display: flex; align-items: baseline; gap: 8px; cursor: pointer; list-style: none;
+  padding: 8px 0; color: var(--accent); font-weight: 500;
+}
+.more summary::-webkit-details-marker { display: none; }
+.more summary::after { content: "›"; margin-left: auto; color: var(--muted); transition: transform .2s; }
+.more[open] summary::after { transform: rotate(90deg); }
+.more-sum { color: var(--muted); font-size: 14px; font-weight: 400; }
+.more[open] .more-sum { display: none; }
+
+/* Задачи в окне цели */
+.goal-linked ul#goal-tasks { list-style: none; padding: 4px 14px; }
+#goal-tasks li { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+#goal-tasks li + li { border-top: 1px solid var(--line); }
+#goal-tasks li > span { flex: 1; min-width: 0; }
+.goal-unlink { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 4px 6px; }
+.goal-unlink:hover { color: var(--danger); }
+.goal-tasks-empty { color: var(--muted); }
+.goal-link-actions { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; }
+.goal-picker {
+  margin-top: 8px; max-height: 220px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px;
+}
+.goal-pick { display: flex; align-items: center; gap: 10px; padding: 8px 0; cursor: pointer; }
+.goal-pick + .goal-pick { border-top: 1px solid var(--line); }
+.goal-pick input { width: 18px; height: 18px; accent-color: var(--accent); }
+.goal-pick span:nth-child(2) { flex: 1; min-width: 0; }
+.goal-pick-meta { font-size: 13px; color: var(--muted); }

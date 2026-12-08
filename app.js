@@ -25,7 +25,7 @@ Element.prototype.animate = function (...args) {
 
 /* ================= Модель данных (ТЗ, раздел 3) =================
  * Task:       { id, title, repeatDays: [0..6] (0 = вс, как Date.getDay), once: "YYYY-MM-DD" | null (разовая),
- *               startTime: "HH:MM", remindBefore: мин, duration: мин, goalId | null }
+ *               startTime: "HH:MM", remindBefore: мин, duration: мин, goalIds: [id…] }
  * Occurrence: { id, taskId, date: "YYYY-MM-DD",
  *               status: "planned" | "started" | "done" | "skipped",
  *               startedAt, finishedAt (ISO | null), timerDuration (мин),
@@ -58,6 +58,15 @@ const Store = {
       this.data = { version: 1, tasks: [], occurrences: [], goals: [] };
     }
     this.data.notified ||= {};
+    // Миграция: одна цель (goalId) → список целей (goalIds).
+    let migrated = false;
+    for (const t of this.data.tasks) {
+      if (Array.isArray(t.goalIds)) continue;
+      t.goalIds = t.goalId ? [t.goalId] : [];
+      delete t.goalId;
+      migrated = true;
+    }
+    if (migrated) this.save();
     this.data.lastClosedDate ||= dateKey(addDays(new Date(), -1));
   },
 
@@ -336,8 +345,12 @@ function taskRow(t, { date, isNext, withSwipe, past = false }) {
   const meta = el("p", "task-meta");
   meta.append(el("span", null, formatRepeat(t)), el("span", null, formatDuration(t.duration)));
   if (t.remindBefore) meta.append(el("span", null, Settings.data.emoji ? `🔔 ${t.remindBefore} мин` : `напомнит за ${t.remindBefore} мин`));
-  const goal = t.goalId && Store.getGoal(t.goalId);
-  if (goal) { const gs = el("span", "task-goal", goal.title); gs.title = goalPath(goal.id); meta.append(gs); }
+  const goals = (t.goalIds || []).map(id => Store.getGoal(id)).filter(Boolean);
+  if (goals.length) {
+    const gs = el("span", "task-goal", goals[0].title + (goals.length > 1 ? ` +${goals.length - 1}` : ""));
+    gs.title = goals.map(g => goalPath(g.id)).join("\n");
+    meta.append(gs);
+  }
   body.append(meta);
   {
     const o = Store.findOccurrence(t.id, date);
@@ -670,6 +683,13 @@ function setOnce(on) {
   document.getElementById("days-legend").textContent = on ? "Дата" : "Дни повтора";
 }
 
+// Сводка свёрнутого «Ещё»: длительность и напоминание.
+function updateMoreSummary() {
+  const r = Number(F.remindBefore.value);
+  document.getElementById("more-sum").textContent =
+    `${formatDuration(Number(F.duration.value))} · ${r ? `напомнить за ${r} мин` : "без напоминания"}`;
+}
+
 function setupForm() {
   // Дни недели — чекбоксы-«чипы» в порядке пн…вс.
   const daysBox = document.getElementById("days");
@@ -689,6 +709,8 @@ function setupForm() {
   fillSelect(F.duration, step5(5, 240), formatDuration);
 
   document.getElementById("once-btn").addEventListener("click", () => setOnce(true));
+  F.duration.addEventListener("change", updateMoreSummary);
+  F.remindBefore.addEventListener("change", updateMoreSummary);
   document.getElementById("repeat-btn").addEventListener("click", () => setOnce(false));
 
   document.querySelectorAll("[data-preset]").forEach(btn => {
@@ -708,7 +730,10 @@ function setupForm() {
   document.getElementById("add-btn").addEventListener("click", () => openTaskForm(null));
 }
 
-function openTaskForm(taskId) {
+let pendingGoalId = null;   // новая задача создаётся из цели — сразу привязать к ней
+
+function openTaskForm(taskId, goalId = null) {
+  pendingGoalId = goalId;
   const t = taskId ? Store.getTask(taskId) : null;
   form.reset();
   document.getElementById("form-error").textContent = "";
@@ -724,18 +749,11 @@ function openTaskForm(taskId) {
   form.querySelectorAll("input[name=day]").forEach(i => { i.checked = days.includes(Number(i.value)); });
   F.onceDate.min = dateKey();
   F.onceDate.value = t && t.once ? t.once : dateKey();
-  setOnce(!!(t && t.once));
+  setOnce(!t || !!t.once);            // новая задача — по умолчанию разовая
+  document.getElementById("more-box").open = false;
+  updateMoreSummary();
 
-  // Цели: список появится, когда будут цели (этап 6).
-  const goals = Store.data.goals;
-  document.getElementById("goal-field").hidden = goals.length === 0;
-  const flat = goalsFlat();
-  fillSelect(F.goalId, ["", ...flat.map(o => o.g.id)], id => {
-    if (!id) return "без цели";
-    const o = flat.find(x => x.g.id === id);
-    return `${"\u2003".repeat(o.depth)}${o.g.title}`;
-  });
-  F.goalId.value = t && t.goalId ? t.goalId : "";
+
 
   // Комментарий на любую из ближайших дат задачи (только для уже созданной задачи).
   form._commentDrafts = null;
@@ -790,7 +808,7 @@ function onSubmit(e) {
     startTime: F.startTime.value,
     remindBefore: Number(F.remindBefore.value),
     duration: Number(F.duration.value),
-    goalId: F.goalId.value || null,
+    goalIds: existing ? existing.goalIds || [] : pendingGoalId ? [pendingGoalId] : [],
   };
   Store.upsertTask(task);
   if (existing && form._commentDrafts) {
@@ -805,6 +823,7 @@ function onSubmit(e) {
   if (!existing) flash.added = task.id;
   dialog.close();
   render();
+  if (pendingGoalId) { pendingGoalId = null; renderGoals(); }
 
   if (!occursOn(task, new Date())) {
     toast(`Сохранено. Задача появится ${nextDayName(task)}.`);
@@ -1472,7 +1491,7 @@ function renderHistory() {
   if (future.length) upcoming.append(...future.map(d => historyDay(d.key, d.kind, d.rows)));
   const pastGrid = el("div", "h-grid");
   for (const d of [...past].reverse()) pastGrid.append(historyDay(d.key, d.kind, d.rows));
-  const parts = [el("h3", "group-title h-group h-first", "Впереди"), upcoming, el("h3", "group-title h-group", "Прошедшие")];
+  const parts = [upcoming, el("h3", "group-title h-group", "Прошедшие")];
   parts.push(pastAll.length ? pastGrid : el("p", "empty", "Здесь появятся выполненные задачи прошлых дней."));
   if (hiddenPast) parts.push(more());
   root.replaceChildren(...parts);
@@ -1518,9 +1537,10 @@ function renderDateStrip(firstKey) {
   const minOffset = (first.getFullYear() - new Date().getFullYear()) * 12 + first.getMonth() - new Date().getMonth();
   document.querySelector('.ds-arrow[data-dir="-1"]').disabled = stripMonth <= Math.min(0, minOffset);
   document.querySelector('.ds-arrow[data-dir="1"]').disabled = stripMonth >= 12;
-  // В текущем месяце — сегодня в центре, в других — с начала.
+  // В текущем месяце сегодня — самое левое число (прошлое — прокруткой назад), в других — с начала.
+  strip.append(el("span", "ds-spacer"));
   const t = strip.querySelector(`[data-date="${todayKey}"]`);
-  strip.scrollLeft = t ? t.offsetLeft - strip.clientWidth / 2 + t.offsetWidth / 2 : 0;
+  strip.scrollLeft = t ? t.offsetLeft - parseFloat(getComputedStyle(strip).paddingLeft) : 0;
 }
 
 function setupDateStrip() {
@@ -1551,7 +1571,8 @@ function openTaskWithComment(taskId, key) {
 
 
 /* ================= Цели =================
- * Дерево: у цели есть parentId (null — верхний уровень). Задача может ссылаться на цель (goalId).
+ * Дерево: у цели есть parentId (null — верхний уровень). Задача может относиться к нескольким целям (goalIds);
+ * привязка делается из окна цели.
  * Прогресс цели — выполненные из прошедших и сегодняшних выполнений её задач и задач всех подцелей. */
 const collapsedGoals = new Set();
 
@@ -1587,7 +1608,7 @@ function goalPath(id) {
 
 function goalProgress(id) {
   const ids = new Set([id, ...goalDescendants(id)]);
-  const taskIds = new Set(Store.data.tasks.filter(t => ids.has(t.goalId)).map(t => t.id));
+  const taskIds = new Set(Store.data.tasks.filter(t => (t.goalIds || []).some(g => ids.has(g))).map(t => t.id));
   const today = dateKey();
   let done = 0, total = 0;
   for (const o of Store.data.occurrences) {
@@ -1693,6 +1714,18 @@ const GoalDialog = {
     document.getElementById("goal-add").addEventListener("click", () => this.open(null, null));
     document.getElementById("goal-cancel").addEventListener("click", () => this.dlg.close());
     document.getElementById("goal-delete").addEventListener("click", () => this.remove());
+    document.getElementById("goal-pick-task").addEventListener("click", () => {
+      const box = document.getElementById("goal-picker");
+      box.hidden = !box.hidden;
+      this.renderPicker();
+    });
+    document.getElementById("goal-new-task").addEventListener("click", () => {
+      const id = this.commit();
+      if (!id) return;
+      this.dlg.close();
+      renderGoals();
+      openTaskForm(null, id);
+    });
     this.form.addEventListener("submit", e => { e.preventDefault(); this.save(); });
   },
 
@@ -1713,30 +1746,68 @@ const GoalDialog = {
     });
     this.f.parentId.value = g ? g.parentId || "" : parentId || "";
 
-    // Задачи, привязанные к цели (только у существующей).
-    const box = document.getElementById("goal-linked");
-    box.replaceChildren();
-    const linked = g ? Store.data.tasks.filter(t => t.goalId === g.id) : [];
-    box.hidden = !linked.length;
-    if (linked.length) {
-      box.append(el("span", "view-label", "Задачи этой цели"));
-      const ul = el("ul");
-      for (const t of linked) ul.append(el("li", null, `${t.title} · ${formatRepeat(t)}, ${t.startTime}`));
-      box.append(ul);
-    }
+    // Задачи цели: правим копию, сохраняем по «Сохранить».
+    this.linked = new Set(g ? Store.data.tasks.filter(t => (t.goalIds || []).includes(g.id)).map(t => t.id) : []);
+    document.getElementById("goal-picker").hidden = true;
+    this.renderLinked();
     this.dlg.showModal();
     document.getElementById("goal-dialog-title").focus({ preventScroll: true });
   },
 
-  save() {
+  renderLinked() {
+    const ul = document.getElementById("goal-tasks");
+    ul.replaceChildren();
+    const tasks = Store.data.tasks.filter(t => this.linked.has(t.id));
+    if (!tasks.length) ul.append(el("li", "goal-tasks-empty", "Пока нет задач."));
+    for (const t of tasks) {
+      const li = el("li");
+      li.append(el("span", null, `${t.title} · ${formatRepeat(t)}, ${t.startTime}`));
+      const x = el("button", "goal-unlink", "✕");
+      x.type = "button";
+      x.setAttribute("aria-label", `Отвязать «${t.title}»`);
+      x.addEventListener("click", () => { this.linked.delete(t.id); this.renderLinked(); this.renderPicker(); });
+      li.append(x);
+      ul.append(li);
+    }
+  },
+
+  renderPicker() {
+    const box = document.getElementById("goal-picker");
+    if (box.hidden) return;
+    box.replaceChildren();
+    const all = [...Store.data.tasks].sort((a, b) => a.title.localeCompare(b.title, "ru"));
+    if (!all.length) { box.append(el("p", "goal-tasks-empty", "Задач ещё нет.")); return; }
+    for (const t of all) {
+      const lab = el("label", "goal-pick");
+      const cb = el("input");
+      cb.type = "checkbox";
+      cb.checked = this.linked.has(t.id);
+      cb.addEventListener("change", () => { cb.checked ? this.linked.add(t.id) : this.linked.delete(t.id); this.renderLinked(); });
+      lab.append(cb, el("span", null, t.title), el("span", "goal-pick-meta", `${formatRepeat(t)}, ${t.startTime}`));
+      box.append(lab);
+    }
+  },
+
+  // Сохраняет цель и привязки; возвращает id или null, если не заполнено название.
+  commit() {
     const title = this.f.title.value.trim();
-    if (!title) { document.getElementById("goal-error").textContent = "Введите название цели."; this.f.title.focus(); return; }
-    const id = this.f.goalId.value;
+    if (!title) { document.getElementById("goal-error").textContent = "Введите название цели."; this.f.title.focus(); return null; }
+    let id = this.f.goalId.value;
     const parentId = this.f.parentId.value || null;
     if (id) Object.assign(Store.getGoal(id), { title, parentId, comment: this.f.comment.value.trim() });
-    else Store.data.goals.push({ id: uid(), title, parentId, comment: this.f.comment.value.trim() });
+    else { id = uid(); Store.data.goals.push({ id, title, parentId, comment: this.f.comment.value.trim() }); }
+    for (const t of Store.data.tasks) {
+      const has = (t.goalIds ||= []).includes(id);
+      if (this.linked.has(t.id) && !has) t.goalIds.push(id);
+      if (!this.linked.has(t.id) && has) t.goalIds = t.goalIds.filter(g => g !== id);
+    }
     if (parentId) collapsedGoals.delete(parentId);
     Store.save();
+    return id;
+  },
+
+  save() {
+    if (!this.commit()) return;
     this.dlg.close();
     renderGoals();
     render();
@@ -1747,9 +1818,13 @@ const GoalDialog = {
     const id = this.f.goalId.value;
     const g = Store.getGoal(id);
     if (!g) return;
-    const snapshot = { goals: Store.data.goals.map(x => ({ ...x })), tasks: Store.data.tasks.map(t => ({ ...t })) };
+    const snapshot = { goals: Store.data.goals.map(x => ({ ...x })), tasks: Store.data.tasks.map(t => ({ ...t, goalIds: [...(t.goalIds || [])] })) };
     for (const c of Store.data.goals) if (c.parentId === id) c.parentId = g.parentId || null;
-    for (const t of Store.data.tasks) if (t.goalId === id) t.goalId = g.parentId || null;
+    for (const t of Store.data.tasks) {
+      if (!(t.goalIds || []).includes(id)) continue;
+      t.goalIds = t.goalIds.filter(x => x !== id);
+      if (g.parentId && !t.goalIds.includes(g.parentId)) t.goalIds.push(g.parentId);
+    }
     Store.data.goals = Store.data.goals.filter(x => x.id !== id);
     Store.save();
     this.dlg.close();
@@ -1839,7 +1914,7 @@ function addDemoData() {
     ["Дневник: итоги дня", all, "22:30", 5, 10, null],
   ];
   for (const [title, repeatDays, startTime, remindBefore, duration, goalId] of demo) {
-    Store.data.tasks.push({ id: uid(), title, repeatDays, startTime, remindBefore, duration, goalId });
+    Store.data.tasks.push({ id: uid(), title, repeatDays, once: null, startTime, remindBefore, duration, goalIds: goalId ? [goalId] : [] });
   }
   Store.save();
   render();
