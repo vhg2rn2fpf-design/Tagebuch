@@ -1498,10 +1498,9 @@ const DayStack = {
   },
 
   // Свернуть в стопку (по эталонному видео, одинаково для «Свернуть» и конца дня, телефон и Mac):
-  // 0–380 мс  карточки поднимаются и заходят под верхнюю, текст на них остаётся;
-  // 250–450   текст на карточках гаснет — остаётся пустая стопка;
-  // 450–620   пауза с пустой стопкой;
-  // 620–840   проявляются «День завершён» и звезда.
+  // 0–380 мс  карточки поднимаются и заходят под верхнюю, текст на них гаснет во время подъёма (к 300 мс);
+  // 380–620   пауза с пустой стопкой;
+  // 620–840   проявляется «День завершён», звезда медленно «открывается» (680–1280).
   collapse(finale = false) {
     const list = document.getElementById("task-list");
     const rows = [...list.querySelectorAll(":scope > .task")];
@@ -1521,8 +1520,12 @@ const DayStack = {
     const inner = [stack.querySelector(".day-stack-body"), stack.querySelector(".day-stack-chev"), stack.querySelector(".day-stack-star")];
     this.flipFrom(null, before, dur);
     const sr = card.getBoundingClientRect();
-    inner.forEach(x => x.animate([{ opacity: 0 }, { opacity: 1 }],
-      { duration: T.labelIn, delay: T.label + (x.classList.contains("day-stack-star") ? 40 : 0), easing: "ease-out", fill: "backwards" }));
+    inner.forEach(x => {
+      // Звезда «открывает глаз»: медленно растёт и разгорается, чуть позже надписи.
+      if (x.classList.contains("day-stack-star")) x.animate([{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "none" }],
+        { duration: T.starIn, delay: T.label + 60, easing: "cubic-bezier(.25, .1, .25, 1)", fill: "backwards" });
+      else x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.labelIn, delay: T.label, easing: "ease-out", fill: "backwards" });
+    });
     clones.forEach(({ c, rr }, i) => {
       const p = this.stackPose(i, rr, sr, radius);
       c.animate([{ transform: "translate3d(0,0,0)", clipPath: `inset(0 0 0 0 round ${radius})`, opacity: 1 },
@@ -1535,7 +1538,7 @@ const DayStack = {
     setTimeout(() => layer.remove(), T.text + T.textOut + 40);
   },
   // Тайминги по эталону (30 кадров/с, запись с Mac): одинаковые на всех устройствах.
-  T: { move: 380, text: 250, textOut: 200, label: 620, labelIn: 220 },
+  T: { move: 380, text: 0, textOut: 300, label: 620, labelIn: 220, starIn: 600 },
 
   // Раскрыть: карточки выезжают из стопки на свои места (обратная геометрия), всё ниже едет вместе с ними.
   expand() {
