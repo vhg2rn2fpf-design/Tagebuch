@@ -1526,13 +1526,16 @@ const DayStack = {
     this.save({ expanded: false });
     if (prefersReducedMotion() || !rows.length) { render(); return; }
     // Конец дня на Mac — в 2 раза медленнее (просьба владельца); «Свернуть» и телефон — как в эталоне.
-    // Финал дня (просьбы владельца): на Mac всё в 2 раза медленнее, но надпись и звезда — в 1,5 раза быстрее этого;
-    // на телефоне весь финал в 1,5 раза медленнее. «Свернуть» — как в эталоне.
+    // Финал дня (просьбы владельца): на телефоне весь финал в 1,5 раза медленнее;
+    // на Mac подъём и угасание текста в 2 раза медленнее, а пауза, надпись и звезда — точь-в-точь как при «Свернуть».
     const mac = animRate() < 1;
     const k = finale ? (mac ? 2 : 1.5) : 1;
     const T = Object.fromEntries(Object.entries(this.T).map(([n, v]) => [n, v * k])), dur = T.move;
-    if (finale && mac) { T.labelIn /= 1.5; T.starIn /= 1.5; }
-    this.busy(T.label + 60 * k + T.starIn + 100);
+    T.starGap = 60 * k;
+    if (finale && mac) {
+      Object.assign(T, { label: T.move + (this.T.label - this.T.move), labelIn: this.T.labelIn, starIn: this.T.starIn, starGap: 60 });
+    }
+    this.busy(T.label + T.starGap + T.starIn + 100);
     const radius = getComputedStyle(rows[0].querySelector(".task-card")).borderRadius;
     const layer = this.overlay();
     const clones = rows.map((row, i) => this.cloneAt(layer, row, rows.length - i));
@@ -1594,11 +1597,11 @@ const DayStack = {
     const rv = this.reveal;
     if (!rv || !stack || prefersReducedMotion()) return;
     const { T, k } = rv, el = performance.now() - rv.start;
-    if (el > T.label + 60 * k + T.starIn) { this.reveal = null; return; }
+    if (el > T.label + T.starGap + T.starIn) { this.reveal = null; return; }
     const star = stack.querySelector(".day-stack-star");
     // Звезда «открывает глаз»: медленно растёт и разгорается, чуть позже надписи.
     star.animate([{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "none" }],
-      { duration: T.starIn, delay: T.label + 60 * k - el, easing: "cubic-bezier(.25, .1, .25, 1)", fill: "backwards" });
+      { duration: T.starIn, delay: T.label + T.starGap - el, easing: "cubic-bezier(.25, .1, .25, 1)", fill: "backwards" });
     [stack.querySelector(".day-stack-body"), stack.querySelector(".day-stack-chev")].forEach(x =>
       x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.labelIn, delay: T.label - el, easing: "ease-out", fill: "backwards" }));
   },
