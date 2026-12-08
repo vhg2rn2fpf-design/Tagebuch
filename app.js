@@ -1161,7 +1161,13 @@ function notifyOnce(key, title, body) {
   Store.save();
 
   if (Settings.data.notifications && "Notification" in window && Notification.permission === "granted") {
-    try { new Notification(title, { body, tag: key }); } catch (e) { /* iOS вне PWA */ }
+    // Через service worker — так уведомления работают и в установленном приложении на iPhone.
+    const opts = { body, tag: key, icon: "icons/icon-192.png", badge: "icons/icon-192.png" };
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.ready.then(r => r.showNotification(title, opts)).catch(() => {});
+    } else {
+      try { new Notification(title, opts); } catch (e) { /* iOS вне PWA */ }
+    }
   }
   showBanner(title, body);
   if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
@@ -2076,3 +2082,8 @@ function minuteTick() {
 setInterval(tickTimers, 1000);
 setInterval(minuteTick, 20 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { minuteTick(); tickTimers(); } });
+
+/* ================= PWA: установка и офлайн ================= */
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(e => console.warn("SW", e)));
+}
