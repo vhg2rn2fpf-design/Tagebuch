@@ -763,7 +763,7 @@ const OnceCal = {
     document.getElementById("cal-prev").addEventListener("click", () => this.shift(-1));
     document.getElementById("cal-next").addEventListener("click", () => this.shift(1));
   },
-  reset() { this.box.hidden = true; this.btn.setAttribute("aria-expanded", "false"); this.label(); },
+  reset() { this.box.getAnimations().forEach(a => a.cancel()); this.closing = false; this.box.hidden = true; this.box.style.overflow = ""; this.btn.setAttribute("aria-expanded", "false"); this.label(); },
   label() {
     const d = parseDateKey(F.onceDate.value);
     const human = formatDateHuman(d);
@@ -773,15 +773,36 @@ const OnceCal = {
     this.btn.textContent = `${rel}, ${short}`;
   },
   toggle() {
-    const open = this.box.hidden;
-    this.box.hidden = !open;
-    this.btn.setAttribute("aria-expanded", String(open));
-    if (open) {
-      const d = parseDateKey(F.onceDate.value);
-      this.month = new Date(d.getFullYear(), d.getMonth(), 1);
-      this.draw();
-      this.box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (this.box.hidden) this.open(); else this.collapse();
+  },
+  open() {
+    const d = parseDateKey(F.onceDate.value);
+    this.month = new Date(d.getFullYear(), d.getMonth(), 1);
+    this.draw();
+    this.box.hidden = false;
+    this.btn.setAttribute("aria-expanded", "true");
+    if (!prefersReducedMotion()) {
+      const h = this.box.offsetHeight;
+      this.box.style.overflow = "hidden";
+      this.box.animate([
+        { height: "0px", opacity: 0, marginTop: "0px", paddingTop: "0px", paddingBottom: "0px" },
+        { height: h + "px", opacity: 1 },
+      ], { duration: 380 / animRate(), easing: "cubic-bezier(.16, 1, .3, 1)" }).onfinish = () => { this.box.style.overflow = ""; };
     }
+    setTimeout(() => this.box.scrollIntoView({ block: "nearest", behavior: "smooth" }), 120);
+  },
+  // Плавно сворачиваем: высота и прозрачность уходят вместе.
+  collapse() {
+    if (this.box.hidden || this.closing) return;
+    this.btn.setAttribute("aria-expanded", "false");
+    const end = () => { this.closing = false; this.box.hidden = true; this.box.style.overflow = ""; };
+    if (prefersReducedMotion()) return end();
+    this.closing = true;
+    this.box.style.overflow = "hidden";
+    this.box.animate([
+      { height: this.box.offsetHeight + "px", opacity: 1 },
+      { height: "0px", opacity: 0, marginTop: "0px", paddingTop: "0px", paddingBottom: "0px" },
+    ], { duration: 340 / animRate(), easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" }).onfinish = a => { end(); a.target && a.target.cancel && a.target.cancel(); };
   },
   shift(n) { this.month = new Date(this.month.getFullYear(), this.month.getMonth() + n, 1); this.draw(); },
   draw() {
@@ -806,7 +827,7 @@ const OnceCal = {
         F.onceDate.value = key;
         this.label();
         this.draw();
-        setTimeout(() => { this.box.hidden = true; this.btn.setAttribute("aria-expanded", "false"); }, 180);
+        setTimeout(() => this.collapse(), 280 / animRate());   // дать увидеть выбранный день
       });
       grid.append(b);
     }
@@ -2268,6 +2289,48 @@ setInterval(minuteTick, 20 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { minuteTick(); tickTimers(); } });
 
 /* ================= PWA: установка и офлайн ================= */
+/* ================= Окна: плавное закрытие и без рамки фокуса после касания ================= */
+// Касание/мышь — рамку фокуса не показываем; клавиатура (Tab) — показываем.
+addEventListener("pointerdown", () => document.documentElement.classList.add("pointer-input"), true);
+addEventListener("keydown", e => { if (e.key === "Tab") document.documentElement.classList.remove("pointer-input"); }, true);
+
+(() => {
+  const nativeClose = HTMLDialogElement.prototype.close;
+  HTMLDialogElement.prototype.close = function (value) {
+    if (!this.open || this.classList.contains("is-closing")) return;
+    const done = () => {
+      this.classList.remove("is-closing");
+      nativeClose.call(this, value);
+      // После закрытия не оставляем выделение на строке, с которой окно открыли.
+      if (document.documentElement.classList.contains("pointer-input") && document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    };
+    if (!this.classList.contains("sheet") || prefersReducedMotion()) return done();
+    this.classList.add("is-closing");
+    let finished = false;
+    const fin = () => { if (!finished) { finished = true; done(); } };
+    this.addEventListener("animationend", function h(e) { if (e.target === this) { this.removeEventListener("animationend", h); fin(); } });
+    setTimeout(fin, 400);                       // на случай, если animationend не придёт
+  };
+  // Окно открывают снова, пока оно ещё закрывается, — сразу заканчиваем закрытие.
+  const nativeShow = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    if (this.classList.contains("is-closing")) { this.classList.remove("is-closing"); nativeClose.call(this); }
+    return nativeShow.call(this);
+  };
+  // Esc и кнопки формы method="dialog" — тоже через плавное закрытие.
+  document.addEventListener("cancel", e => {
+    if (e.target instanceof HTMLDialogElement) { e.preventDefault(); e.target.close(); }
+  }, true);
+  document.addEventListener("submit", e => {
+    const f = e.target;
+    if (e.defaultPrevented || f.method !== "dialog") return;
+    const dlg = f.closest("dialog");
+    if (!dlg) return;
+    e.preventDefault();
+    dlg.close(e.submitter ? e.submitter.value : undefined);
+  });
+})();
+
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   addEventListener("load", () => {
     navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {

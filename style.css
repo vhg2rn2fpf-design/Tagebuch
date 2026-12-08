@@ -849,8 +849,15 @@ body, .task-list, .card, .tabs, .task, .sheet { transition: background-color .3s
 .task.is-flying .task-card { box-shadow: 0 14px 34px rgb(0 0 0 / .22); border-color: var(--accent); }
 
 /* Окна: снизу на телефоне, «всплытие» на компьютере */
-.sheet[open] { animation: pop-in .28s cubic-bezier(.2, .8, .3, 1); }
-.sheet[open]::backdrop { animation: backdrop-in .25s ease-out; }
+/* Плавное появление: мягкое «всплытие» снизу с лёгким увеличением, фон затемняется постепенно.
+ * Закрытие — обратная анимация (класс is-closing ставит app.js). */
+.sheet[open] { animation: sheet-in .42s cubic-bezier(.16, 1, .3, 1); }
+.sheet[open]::backdrop { animation: backdrop-in .35s ease-out; }
+.sheet.is-closing { animation: sheet-out .24s cubic-bezier(.4, 0, .7, .2) forwards; pointer-events: none; }
+.sheet.is-closing::backdrop { animation: backdrop-out .24s ease-in forwards; }
+@keyframes sheet-in  { from { opacity: 0; transform: translateY(28px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes sheet-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(18px) scale(.98); } }
+@keyframes backdrop-out { from { opacity: 1; } to { opacity: 0; } }
 
 .toast:not([hidden]) { animation: toast-in .25s ease-out; }
 .banner:not([hidden]) { animation: fade-up .3s ease-out; }
@@ -1026,3 +1033,7 @@ body.goal-dragging { cursor: grabbing; -webkit-user-select: none; user-select: n
 .del-sheet button:hover { background: color-mix(in srgb, var(--danger) 8%, transparent); }
 #view-delete { white-space: nowrap; }
 .once-date { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Рамка фокуса — только при управлении с клавиатуры, не после нажатия пальцем/мышью и закрытия окна */
+.h-item:focus:not(:focus-visible), .task-card:focus:not(:focus-visible), .goal-row:focus:not(:focus-visible) { outline: none; }
+html.pointer-input .h-item:focus, html.pointer-input .task-card:focus, html.pointer-input .goal-row:focus { outline: none; }
