@@ -13,6 +13,10 @@ create table if not exists public.items (
 
 create index if not exists items_user_updated on public.items (user_id, updated_at);
 
+-- Доступ через API только для вошедших пользователей.
+grant select, insert, update, delete on public.items to authenticated;
+revoke all on public.items from anon;
+
 -- Каждый видит и меняет только свои записи.
 alter table public.items enable row level security;
 
@@ -27,7 +31,7 @@ create policy "own items: update" on public.items for update to authenticated us
 create policy "own items: delete" on public.items for delete to authenticated using (auth.uid() = user_id);
 
 -- Время изменения ставит сервер: так устройства надёжно забирают только новое.
-create or replace function public.items_touch() returns trigger language plpgsql as $$
+create or replace function public.items_touch() returns trigger language plpgsql set search_path = '' as $$
 begin
   new.updated_at := now();
   return new;
