@@ -1029,8 +1029,10 @@ function deleteDayWithUndo(id, date) {
   if (task.once === date) return deleteTaskWithUndo(id, date);     // разовая — это и есть вся задача
   const before = { ...task, skipDates: [...(task.skipDates || [])] };
   const occ = Store.data.occurrences.filter(o => o.taskId === id && o.date === date).map(o => ({ ...o }));
-  const row = document.querySelector(`.task[data-id="${CSS.escape(id)}"][data-date="${date}"]`);
+  const sel = `[data-id="${CSS.escape(id)}"][data-date="${date}"]`;
+  const row = document.querySelector(`.task${sel}`);
   if (openRow === row) openRow = null;
+  const rows = [...document.querySelectorAll(`.task${sel}, .h-item${sel}`)].filter(x => x.offsetParent);
   const [day] = dayTitle(date);
   const remove = () => {
     Store.removeDay(id, date);
@@ -1040,7 +1042,7 @@ function deleteDayWithUndo(id, date) {
       render();
     });
   };
-  animateRowOut(row, remove);
+  animateRowOut(rows, remove);
 }
 
 // Удаление задачи целиком: будущие повторы пропадают, прошлое остаётся в истории. Можно отменить.
@@ -1049,8 +1051,12 @@ function deleteTaskWithUndo(id, date) {
   if (!cur) return;
   const task = { ...cur };
   const occ = Store.data.occurrences.filter(o => o.taskId === id).map(o => ({ ...o }));
-  const row = document.querySelector(`.task[data-id="${CSS.escape(id)}"]` + (date ? `[data-date="${date}"]` : ""));
-  if (openRow === row) openRow = null;
+  const today = dateKey();
+  const keepPast = Store.data.occurrences.some(o => o.taskId === id && o.date < today && (o.status === "done" || o.status === "skipped"));
+  // Уезжают все видимые карточки задачи: сегодня, завтра и будущие дни в истории (прошлое остаётся, если есть).
+  const rows = [...document.querySelectorAll(`.task[data-id="${CSS.escape(id)}"], .h-item[data-id="${CSS.escape(id)}"]`)]
+    .filter(x => x.offsetParent && (!keepPast || x.dataset.date >= today));
+  if (rows.includes(openRow)) openRow = null;
   const remove = () => {
     Store.deleteTaskKeepHistory(id);
     render();
@@ -1060,22 +1066,42 @@ function deleteTaskWithUndo(id, date) {
       render();
     });
   };
-  animateRowOut(row, remove);
+  animateRowOut(rows, remove);
 }
 
-function animateRowOut(row, remove) {
-  if (row && !prefersReducedMotion()) {
-    // Карточка уезжает влево и строка схлопывается.
-    const h = row.offsetHeight;
-    const card = row.querySelector(".task-card");
-    card.style.transition = "transform .25s ease-in, opacity .25s";
-    card.style.transform = "translateX(-110%)";
-    card.style.opacity = "0";
-    row.animate([{ height: h + "px", marginBottom: "0px" }, { height: "0px", marginBottom: "-10px" }],
-      { duration: 260, delay: 180, easing: "ease-in", fill: "forwards" }).onfinish = remove;
-  } else {
-    remove();
+// Карточки/строки уезжают влево и схлопываются, потом remove() перерисовывает экран.
+// rows — одна строка или список (при удалении всех повторов уезжают все сразу, с небольшим каскадом).
+function animateRowOut(rows, remove) {
+  rows = (Array.isArray(rows) ? rows : [rows]).filter(Boolean);
+  if (!rows.length || prefersReducedMotion()) return remove();
+  // Если окно ещё закрывается — начинаем, когда оно уйдёт, чтобы анимации не наслаивались.
+  const closing = document.querySelector("dialog.is-closing");
+  if (closing) return setTimeout(() => animateRowOut(rows.filter(r => r.isConnected), remove), 230);
+  const r = animRate();
+  let left = 0, done = false;
+  const finish = () => { if (!done) { done = true; remove(); } };
+  // День в истории, у которого уходят все строки, схлопывается целиком.
+  const sections = new Set();
+  for (const row of rows) {
+    const day = row.closest(".h-day");
+    if (day && [...day.querySelectorAll(".h-item")].every(x => rows.includes(x))) sections.add(day);
   }
+  const targets = [...rows.filter(row => ![...sections].some(sec => sec.contains(row))), ...sections];
+  targets.forEach((row, i) => {
+    const delay = Math.min(i, 6) * 45 / r;
+    const isSection = sections.has(row);
+    const slide = isSection ? row : row.querySelector(".task-card") || row;
+    const h = row.offsetHeight;
+    const mb = parseFloat(getComputedStyle(row).marginBottom) || 0;
+    row.style.overflow = "hidden";
+    left++;
+    slide.animate([{ transform: "translate3d(0,0,0)", opacity: 1 }, { transform: "translate3d(-105%,0,0)", opacity: 0 }],
+      { duration: 260 / r, delay, easing: "cubic-bezier(.4, 0, .7, .2)", fill: "forwards" });
+    row.animate([{ height: h + "px", marginBottom: mb + "px" }, { height: "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px", borderTopWidth: "0px" }],
+      { duration: 280 / r, delay: delay + 200 / r, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" })
+      .onfinish = () => { if (--left === 0) finish(); };
+  });
+  setTimeout(finish, 1500);
 }
 
 /* ================= Барабан выбора времени ================= */
@@ -1605,6 +1631,7 @@ function tasksOn(d) {
 function historyItem(t, o, kind) {
   const status = o ? o.status : "planned";
   const li = el("li", `h-item is-${status}`);
+  li.dataset.id = t.id;
   li.append(el("span", "h-time", t.startTime));
   const body = el("div", "h-body");
   body.append(el("p", "h-title", t.title));
@@ -1645,7 +1672,7 @@ function historyDay(key, kind, rows) {
     head.append(el("span", "h-count", `${done} из ${rows.length}`));
   }
   const ul = el("ul", "h-list");
-  for (const [t, o] of rows) ul.append(historyItem(t, o, kind));
+  for (const [t, o] of rows) { const it = historyItem(t, o, kind); it.dataset.date = key; ul.append(it); }
   sec.append(head, ul);
   return sec;
 }

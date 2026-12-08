@@ -1037,3 +1037,6 @@ body.goal-dragging { cursor: grabbing; -webkit-user-select: none; user-select: n
 /* Рамка фокуса — только при управлении с клавиатуры, не после нажатия пальцем/мышью и закрытия окна */
 .h-item:focus:not(:focus-visible), .task-card:focus:not(:focus-visible), .goal-row:focus:not(:focus-visible) { outline: none; }
 html.pointer-input .h-item:focus, html.pointer-input .task-card:focus, html.pointer-input .goal-row:focus { outline: none; }
+/* Плавность на телефоне: окно и уезжающие карточки — на отдельном слое GPU, без пересчёта страницы под ними */
+.sheet[open], .sheet.is-closing { will-change: transform, opacity; contain: layout paint; backface-visibility: hidden; }
+.task-card { backface-visibility: hidden; }
