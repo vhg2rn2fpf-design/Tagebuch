@@ -1526,8 +1526,12 @@ const DayStack = {
     this.save({ expanded: false });
     if (prefersReducedMotion() || !rows.length) { render(); return; }
     // Конец дня на Mac — в 2 раза медленнее (просьба владельца); «Свернуть» и телефон — как в эталоне.
-    const k = finale && animRate() < 1 ? 2 : 1;
+    // Финал дня (просьбы владельца): на Mac всё в 2 раза медленнее, но надпись и звезда — в 1,5 раза быстрее этого;
+    // на телефоне весь финал в 1,5 раза медленнее. «Свернуть» — как в эталоне.
+    const mac = animRate() < 1;
+    const k = finale ? (mac ? 2 : 1.5) : 1;
     const T = Object.fromEntries(Object.entries(this.T).map(([n, v]) => [n, v * k])), dur = T.move;
+    if (finale && mac) { T.labelIn /= 1.5; T.starIn /= 1.5; }
     this.busy(T.label + 60 * k + T.starIn + 100);
     const radius = getComputedStyle(rows[0].querySelector(".task-card")).borderRadius;
     const layer = this.overlay();
