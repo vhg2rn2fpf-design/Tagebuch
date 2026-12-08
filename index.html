@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612080806">
+  <link rel="stylesheet" href="style.css?v=202612080815">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -154,20 +154,15 @@
         </div>
         <div class="setting" id="sync-login" hidden>
           <span class="setting-label">Войти, чтобы задачи были на всех устройствах</span>
-          <span class="setting-hint">Пришлём код на почту — пароль не нужен.</span>
-          <div class="sync-row">
-            <input type="email" id="sync-email" class="sync-input" placeholder="почта@пример.ru" autocomplete="email" inputmode="email">
-            <button type="button" class="btn primary" id="sync-send">Получить код</button>
+          <span class="setting-hint" id="sync-login-hint">Почта и пароль. Нет аккаунта — нажмите «Создать аккаунт».</span>
+          <div class="sync-col">
+            <input type="email" id="sync-email" class="sync-input" placeholder="почта@пример.ru" autocomplete="username" inputmode="email">
+            <input type="password" id="sync-pass" class="sync-input" placeholder="пароль, от 6 символов" autocomplete="current-password">
           </div>
-        </div>
-        <div class="setting" id="sync-codebox" hidden>
-          <span class="setting-label">Код из письма</span>
-          <span class="setting-hint" id="sync-code-note"></span>
           <div class="sync-row">
-            <input type="text" id="sync-code" class="sync-input" placeholder="123456" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
-            <button type="button" class="btn primary" id="sync-verify">Войти</button>
+            <button type="button" class="btn primary" id="sync-signin">Войти</button>
+            <button type="button" class="btn" id="sync-signup">Создать аккаунт</button>
           </div>
-          <button type="button" class="link-btn" id="sync-back">← другая почта</button>
         </div>
         <div class="setting" id="sync-in" hidden>
           <span class="setting-label">Вы вошли: <span id="sync-user"></span></span>
@@ -347,8 +342,8 @@
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="vendor/supabase.js"></script>
-  <script src="config.js?v=202612080806"></script>
-  <script src="app.js?v=202612080806"></script>
-  <script src="sync.js?v=202612080806"></script>
+  <script src="config.js?v=202612080815"></script>
+  <script src="app.js?v=202612080815"></script>
+  <script src="sync.js?v=202612080815"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 /* ================= Синхронизация через Supabase (этап 8) =================
+ * Вход — почта и пароль (менять шаблоны писем на бесплатном тарифе Supabase нельзя, поэтому не код).
  * Каждая задача / выполнение / цель — строка в таблице items (kind, id, data, deleted).
  * Устройство хранит всё локально (работает офлайн), изменения копит в «исходящих»
  * (planner.outbox) и отправляет, когда есть сеть. Забирает только строки, изменённые
@@ -195,11 +196,9 @@ const Sync = {
 
   setupUI() {
     const $ = id => document.getElementById(id);
-    $("sync-send").addEventListener("click", () => this.sendCode());
-    $("sync-verify").addEventListener("click", () => this.verifyCode());
-    $("sync-email").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); this.sendCode(); } });
-    $("sync-code").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); this.verifyCode(); } });
-    $("sync-back").addEventListener("click", () => { this.codeSent = false; this.renderUI(); });
+    $("sync-signin").addEventListener("click", () => this.signIn());
+    $("sync-signup").addEventListener("click", () => this.signUp());
+    $("sync-pass").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); this.signIn(); } });
     $("sync-now").addEventListener("click", () => this.schedule(0));
     $("sync-out").addEventListener("click", async () => {
       await this.client.auth.signOut();
@@ -209,34 +208,49 @@ const Sync = {
     });
   },
 
-  async sendCode() {
+  creds() {
     const email = document.getElementById("sync-email").value.trim();
+    const password = document.getElementById("sync-pass").value;
     const err = document.getElementById("sync-error");
-    if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = "Введите почту."; return; }
+    if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = "Введите почту."; return null; }
+    if (password.length < 6) { err.textContent = "Пароль — не короче 6 символов."; return null; }
     err.textContent = "";
-    const btn = document.getElementById("sync-send");
-    btn.disabled = true;
-    const { error } = await this.client.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-    btn.disabled = false;
-    if (error) { err.textContent = `Не удалось отправить код: ${error.message}`; return; }
-    this.email = email;
-    this.codeSent = true;
-    this.renderUI();
-    document.getElementById("sync-code").focus();
+    return { email, password };
   },
 
-  async verifyCode() {
-    const token = document.getElementById("sync-code").value.replace(/\D/g, "");
+  async signIn() {
+    const c = this.creds();
+    if (!c) return;
     const err = document.getElementById("sync-error");
-    if (token.length < 6) { err.textContent = "Введите код из письма."; return; }
-    const btn = document.getElementById("sync-verify");
+    const btn = document.getElementById("sync-signin");
     btn.disabled = true;
-    const { error } = await this.client.auth.verifyOtp({ email: this.email, token, type: "email" });
+    const { error } = await this.client.auth.signInWithPassword(c);
     btn.disabled = false;
-    if (error) { err.textContent = "Код не подошёл или устарел. Запросите новый."; return; }
-    err.textContent = "";
-    this.codeSent = false;
+    if (error) {
+      err.textContent = /confirm/i.test(error.message)
+        ? "Почта ещё не подтверждена: откройте письмо от Supabase и нажмите ссылку, затем войдите снова."
+        : "Неверная почта или пароль.";
+      return;
+    }
+    document.getElementById("sync-pass").value = "";
     toast("Вход выполнен. Синхронизирую…");
+  },
+
+  async signUp() {
+    const c = this.creds();
+    if (!c) return;
+    const err = document.getElementById("sync-error");
+    const btn = document.getElementById("sync-signup");
+    btn.disabled = true;
+    const { data, error } = await this.client.auth.signUp({
+      ...c, options: { emailRedirectTo: location.origin + location.pathname },
+    });
+    btn.disabled = false;
+    if (error) { err.textContent = `Не удалось создать аккаунт: ${error.message}`; return; }
+    document.getElementById("sync-pass").value = "";
+    if (data.session) { toast("Аккаунт создан. Синхронизирую…"); return; }
+    document.getElementById("sync-login-hint").textContent =
+      `Письмо отправлено на ${c.email}. Нажмите в нём ссылку подтверждения (можно на любом устройстве), потом вернитесь сюда и нажмите «Войти».`;
   },
 
   renderUI() {
@@ -244,10 +258,8 @@ const Sync = {
     if (!$("sync-card")) return;
     const signed = !!this.user;
     $("sync-off").hidden = this.configured();
-    $("sync-login").hidden = !this.configured() || signed || this.codeSent;
-    $("sync-codebox").hidden = !this.configured() || signed || !this.codeSent;
+    $("sync-login").hidden = !this.configured() || signed;
     $("sync-in").hidden = !signed;
-    if (this.codeSent) $("sync-code-note").textContent = `Код отправлен на ${this.email}. Письмо может идти минуту, проверьте «Спам».`;
     if (signed) {
       $("sync-user").textContent = this.user.email || "";
       const pending = Object.keys(this.outbox()).length;
