@@ -86,12 +86,13 @@ const Store = {
   },
 
   save() {
+    this.dropIndex();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
     if (window.Sync) Sync.track();          // отправить изменения в облако (этап 8)
   },
 
   // --- задачи ---
-  getTask(id) { return this.data.tasks.find(t => t.id === id); },
+  getTask(id) { const t = this.taskIndex().get(id); return t && t.id === id ? t : undefined; },
 
   upsertTask(task) {
     const i = this.data.tasks.findIndex(t => t.id === task.id);
@@ -140,8 +141,32 @@ const Store = {
   },
 
   // --- выполнения за дату ---
+  // «Оглавление»: задача|дата → выполнение. Перестраивается само, если массив заменили или его длина изменилась,
+  // и сбрасывается при каждом сохранении (синхронизация может менять записи на месте).
+  _occIdx: null, _occArr: null, _occLen: -1,
+  occIndex() {
+    const arr = this.data.occurrences;
+    if (this._occArr !== arr || this._occLen !== arr.length || !this._occIdx) {
+      this._occIdx = new Map();
+      for (const o of arr) this._occIdx.set(o.taskId + "|" + o.date, o);
+      this._occArr = arr; this._occLen = arr.length;
+    }
+    return this._occIdx;
+  },
+  _taskIdx: null, _taskArr: null, _taskLen: -1,
+  taskIndex() {
+    const arr = this.data.tasks;
+    if (this._taskArr !== arr || this._taskLen !== arr.length || !this._taskIdx) {
+      this._taskIdx = new Map(arr.map(t => [t.id, t]));
+      this._taskArr = arr; this._taskLen = arr.length;
+    }
+    return this._taskIdx;
+  },
+  dropIndex() { this._occIdx = null; this._taskIdx = null; },
+
   findOccurrence(taskId, date) {
-    return this.data.occurrences.find(o => o.taskId === taskId && o.date === date);
+    const o = this.occIndex().get(taskId + "|" + date);
+    return o && o.taskId === taskId && o.date === date ? o : undefined;
   },
 
   // Возвращает выполнение за дату, создавая его при первом обращении.
@@ -156,6 +181,7 @@ const Store = {
         conclusion: "", comment: "",
       };
       this.data.occurrences.push(o);
+      this.occIndex().set(taskId + "|" + date, o); this._occLen = this.data.occurrences.length;
     }
     return o;
   },
@@ -203,9 +229,15 @@ function formatClock(ms) {
   return h ? `${h}:${p(m)}:${p(sec)}` : `${p(m)}:${p(sec)}`;
 }
 
+const _minutes = new Map();
 function toMinutes(hhmm) {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
+  let v = _minutes.get(hhmm);
+  if (v === undefined) {
+    const [h, m] = String(hhmm).split(":").map(Number);
+    v = h * 60 + m;
+    _minutes.set(hhmm, v);
+  }
+  return v;
 }
 
 function formatRepeat(t) {
@@ -2077,6 +2109,9 @@ function setupViews() {
 const HISTORY_FUTURE_DAYS = 7;
 const HISTORY_PAGE = 14;           // сколько прошедших дней показывать за раз
 let historyLimit = HISTORY_PAGE;
+let historyObserver = null;
+let historyKeys = new Set();       // дни, в которых есть записи (для полосы дат)
+let historyLoadUntil = null;       // дорисовать прошедшие дни вплоть до даты
 
 function dayTitle(key) {
   const d = parseDateKey(key);
@@ -2175,25 +2210,52 @@ function historyDays() {
 function renderHistory() {
   const root = document.getElementById("history");
   const { pastAll, today, future, horizon } = historyDays();
-  const past = stripMonth < 0 ? pastAll : pastAll.slice(-historyLimit);   // последние N дней (листая назад — все)
-  const hiddenPast = pastAll.length - past.length;
-
-  const more = () => {
-    const b = el("button", "link-btn h-more", `Показать ещё (${hiddenPast} дн.)`);
-    b.type = "button";
-    b.addEventListener("click", () => { historyLimit += HISTORY_PAGE; renderHistory(); });
-    return b;
-  };
+  // Прошедшие дни — частями: последние N дней, а при листании полосы дат назад — начиная с открытого месяца.
+  // Более старые дни дорисовываются сами, когда прокрутка подходит к концу списка.
+  if (stripMonth < 0) {
+    const from = dateKey(stripMonthDate());
+    historyLimit = Math.max(historyLimit, pastAll.filter(d => d.key >= from).length);
+  }
+  let shown = Math.min(historyLimit, pastAll.length);
 
   // Телефон — лента; Mac / ПК — те же карточки дней сеткой (CSS .h-grid).
   const upcoming = el("div", "h-grid");
   if (future.length) upcoming.append(...future.map(d => historyDay(d.key, d.kind, d.rows)));
   const pastGrid = el("div", "h-grid");
-  for (const d of [...past].reverse()) pastGrid.append(historyDay(d.key, d.kind, d.rows));
+  const addOlder = n => {
+    const to = pastAll.length - shown, fromIdx = Math.max(0, to - n);
+    for (let i = to - 1; i >= fromIdx; i--) pastGrid.append(historyDay(pastAll[i].key, pastAll[i].kind, pastAll[i].rows));
+    shown += to - fromIdx;
+  };
+  shown = 0; addOlder(Math.min(historyLimit, pastAll.length));
   const parts = [upcoming, el("h3", "group-title h-group", "Прошедшие")];
   parts.push(pastAll.length ? pastGrid : el("p", "empty", "Здесь появятся выполненные задачи прошлых дней."));
-  if (hiddenPast) parts.push(more());
+  if (historyObserver) historyObserver.disconnect();
+  if (shown < pastAll.length) {
+    const more = el("button", "link-btn h-more", `Показать ещё (${pastAll.length - shown} дн.)`);
+    more.type = "button";
+    const load = () => {
+      addOlder(HISTORY_PAGE);
+      historyLimit = shown;
+      if (shown >= pastAll.length) { more.remove(); historyObserver.disconnect(); }
+      else more.textContent = `Показать ещё (${pastAll.length - shown} дн.)`;
+    };
+    more.addEventListener("click", load);
+    parts.push(more);
+    // Кнопка — запасной вариант: обычно дни подгружаются сами, когда до конца списка остаётся ~экран.
+    historyObserver = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) load(); }, { rootMargin: "0px 0px 800px 0px" });
+    requestAnimationFrame(() => more.isConnected && historyObserver.observe(more));
+  }
   root.replaceChildren(...parts);
+  historyKeys = new Set([...pastAll.map(d => d.key), ...future.map(d => d.key)]);
+  historyLoadUntil = key => {
+    const i = pastAll.findIndex(d => d.key === key);
+    if (i < 0 || i >= pastAll.length - shown) return;
+    addOlder(pastAll.length - shown - i);
+    historyLimit = shown;
+    const m = root.querySelector(".h-more");
+    if (m) { if (shown >= pastAll.length) { m.remove(); historyObserver.disconnect(); } else m.textContent = `Показать ещё (${pastAll.length - shown} дн.)`; }
+  };
   renderDateStrip(pastAll.length ? pastAll[0].key : dateKey());
 }
 
@@ -2240,9 +2302,10 @@ function renderDateStrip(firstKey) {
     b.type = "button";
     b.dataset.date = key;
     b.title = d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
-    if (kind !== "today" && !document.querySelector(`#history .h-day[data-date="${key}"]`)) b.classList.add("is-empty");
+    if (kind !== "today" && !historyKeys.has(key)) b.classList.add("is-empty");
     b.addEventListener("click", () => {
-      const t = document.querySelector(`#history .h-day[data-date="${key}"]`);
+      let t = document.querySelector(`#history .h-day[data-date="${key}"]`);
+      if (!t && historyKeys.has(key) && historyLoadUntil) { historyLoadUntil(key); t = document.querySelector(`#history .h-day[data-date="${key}"]`); }
       movePill(strip, b);
       strip.querySelectorAll(".ds-day").forEach(x => x.classList.toggle("is-selected", x === b));
       if (!t) { toast(key === todayKey ? "Сегодняшние задачи — на главном экране." : "В этот день задач нет."); return; }
