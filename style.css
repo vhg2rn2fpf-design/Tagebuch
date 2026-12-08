@@ -1291,3 +1291,126 @@ html[data-style="rude"] .pg-chip[aria-pressed="true"] { background: var(--accent
 }
 html[data-style="rude"] .pg-tag-pill { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 #note-tagpick { margin-top: 0; }
+
+/* ================= Обратная связь и админ-панель ================= */
+.fb-cats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.btn.primary.is-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+html[data-style="rude"] .btn.primary.is-danger { background: var(--danger); color: #fff; }
+.acc-blocked { color: var(--danger); margin-top: 6px; }
+
+/* Плашка admin: внизу слева в боковой панели (Mac), в Настройках рядом с почтой (телефон). */
+.admin-badge {
+  display: none; align-self: flex-start; cursor: pointer;
+  height: 26px; padding: 0 10px; border-radius: 13px;
+  border: 1px solid var(--accent); background: none; color: var(--accent);
+  font: 600 12px/1 var(--font); letter-spacing: .06em; text-transform: uppercase;
+  transition: background .15s, color .15s, transform .1s;
+}
+.admin-badge:active { transform: scale(.95); }
+.admin-badge.inline:not([hidden]) { display: inline-flex; align-items: center; vertical-align: middle; margin-left: 6px; height: 22px; font-size: 11px; }
+.admin-badge.is-active { background: var(--accent); color: var(--on-accent); }
+@media (min-width: 768px) {
+  .admin-badge:not(.inline):not([hidden]) { display: inline-flex; align-items: center; margin: auto 12px 0; }
+  .admin-badge.inline { display: none !important; }
+}
+
+.adm-tabs {
+  position: relative; display: grid; grid-template-columns: repeat(4, 1fr);
+  padding: 3px; margin: 0 0 16px; border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.adm-tab {
+  position: relative; z-index: 1; height: 40px; border: 0; background: none; cursor: pointer;
+  color: var(--muted); border-radius: 9px; display: grid; place-items: center; transition: color .2s;
+}
+.adm-tab.is-on { color: var(--text); }
+.adm-tab .icon-svg { width: 22px; height: 22px; }
+.adm-thumb {
+  position: absolute; top: 3px; bottom: 3px; left: 0; border-radius: 9px;
+  background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / .12);
+  transition: transform .32s cubic-bezier(.32, .72, 0, 1), width .32s cubic-bezier(.32, .72, 0, 1);
+}
+html[data-style="rude"] .adm-thumb { box-shadow: inset 0 0 0 1px var(--text); }
+.adm-count {
+  position: absolute; top: 3px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px;
+  border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 600; line-height: 17px;
+}
+@media (min-width: 768px) { .adm-tabs { max-width: 420px; } }
+
+.adm-toolbar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.adm-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+.adm-chips::-webkit-scrollbar { display: none; }
+.adm-chips .pg-chip { flex: 0 0 auto; white-space: nowrap; }
+@media (min-width: 768px) { .adm-chips { margin: 0; padding: 0; flex-wrap: wrap; } .adm-toolbar { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; } }
+.adm-search {
+  width: 100%; height: 40px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 16px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--text);
+}
+.adm-search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+@media (min-width: 768px) { .adm-search { max-width: 280px; } }
+.adm-note { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+.adm-empty { padding: 28px 16px; text-align: center; color: var(--muted); list-style: none; }
+
+.adm-list { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.adm-item { padding: 12px 14px; margin: 0; transition: opacity .2s; }
+.adm-item.is-new { box-shadow: inset 3px 0 0 var(--accent); }
+.adm-item.is-done > :not(.adm-actions) { opacity: .55; }
+.adm-item.user-deleted > .adm-item-head, .adm-item.user-deleted > .adm-meta, .adm-item.user-deleted > .adm-nums { opacity: .6; }
+.adm-item-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 13px; }
+.adm-who { color: var(--text); font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.adm-who.strong { font-size: 15px; }
+.adm-when { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.adm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
+.adm-pill {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px;
+  font-size: 12px; font-weight: 500; background: var(--accent-soft); color: var(--text);
+}
+.adm-pill.warn { background: color-mix(in srgb, #f0a020 22%, var(--surface)); }
+.adm-pill.bad { background: color-mix(in srgb, var(--danger) 18%, var(--surface)); }
+.adm-pill.muted { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--muted); }
+html[data-style="rude"] .adm-pill { background: none; box-shadow: inset 0 0 0 1px var(--text); color: var(--text); }
+.adm-avatar {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto;
+  background: var(--accent-soft); color: var(--text); font-weight: 600; font-size: 13px;
+}
+html[data-style="rude"] .adm-avatar { background: none; box-shadow: inset 0 0 0 1px var(--text); }
+.adm-text { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.adm-meta { margin: 6px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.adm-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.adm-num b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.adm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.adm-actions .btn { text-decoration: none; display: inline-flex; align-items: center; color: var(--text); }
+.adm-actions .btn.danger { color: var(--danger); }
+.adm-code { margin: 8px 0 0; font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
+.adm-stack {
+  margin: 8px 0 0; padding: 10px; border-radius: 8px; max-height: 220px; overflow: auto;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.adm-err .link-btn { margin-top: 6px; }
+
+.adm-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+@media (min-width: 768px) { .adm-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.adm-tile { padding: 12px 14px; margin: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.adm-tile-label { font-size: 13px; color: var(--muted); }
+.adm-tile-value { font-size: 26px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.adm-tile-sub { font-size: 12px; color: var(--muted); }
+
+.adm-chart { padding: 12px 14px; margin: 0 0 12px; }
+.adm-chart-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.adm-chart-title { font-weight: 500; }
+.adm-chart-total { margin-left: auto; font-size: 13px; color: var(--muted); }
+.adm-chart-wrap { position: relative; }
+.adm-bars { display: block; width: 100%; height: auto; overflow: visible; }
+.adm-bar { fill: var(--accent); transform-box: fill-box; transform-origin: bottom; animation: adm-grow .5s cubic-bezier(.16, 1, .3, 1) backwards; }
+@keyframes adm-grow { from { transform: scaleY(0); } }
+html[data-motion="off"] .adm-bar { animation: none; }
+.adm-base { stroke: var(--line); stroke-width: 1; }
+.adm-axis { fill: var(--muted); font-size: 11px; }
+.adm-hit { fill: transparent; cursor: pointer; }
+.adm-hit:hover + .adm-hit, .adm-hit:hover { fill: color-mix(in srgb, var(--text) 4%, transparent); }
+.adm-tip {
+  position: absolute; top: -6px; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap;
+  padding: 4px 8px; border-radius: 6px; font-size: 12px; background: var(--text); color: var(--bg);
+}
+@media (max-width: 767px) { #view-admin .group-title:first-child { margin-top: 0; } }

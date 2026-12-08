@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612081555">
+  <link rel="stylesheet" href="style.css?v=202612081630">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -47,6 +47,7 @@
       <button class="tab" data-view="settings">
         <span class="tab-icon" aria-hidden="true"><svg class="tab-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.00 2.80 L19.97 7.40 L19.97 16.60 L12.00 21.20 L4.03 16.60 L4.03 7.40 Z"/><circle cx="12" cy="12" r="3"/></svg></span><span>Настройки</span>
       </button>
+      <button type="button" class="admin-badge" id="admin-badge" hidden aria-label="Админ-панель">admin</button>
     </nav>
 
     <main class="content">
@@ -203,12 +204,24 @@
           <button type="button" class="btn primary" id="sync-open">Войти</button>
         </div>
         <div class="setting" id="sync-in" hidden>
-          <span class="setting-label">Вы вошли: <span id="sync-user"></span></span>
+          <span class="setting-label">Вы вошли: <span id="sync-user"></span> <button type="button" class="admin-badge inline" id="admin-badge-m" hidden aria-label="Админ-панель">admin</button></span>
+          <span class="setting-hint acc-blocked" id="acc-blocked" hidden></span>
           <span class="setting-hint" id="sync-state"></span>
           <div class="sync-row">
             <button type="button" class="btn" id="sync-now">Синхронизировать</button>
             <button type="button" class="btn danger" id="sync-out">Выйти</button>
           </div>
+        </div>
+      </div>
+
+      <h3 class="group-title">Обратная связь</h3>
+      <div class="card settings">
+        <div class="setting switch-row">
+          <span>
+            <span class="setting-label">Написать разработчику</span>
+            <span class="setting-hint">Идея, ошибка или вопрос — всё читается.</span>
+          </span>
+          <button type="button" class="btn" id="fb-open">Написать</button>
         </div>
       </div>
 
@@ -222,6 +235,26 @@
           <input type="checkbox" class="switch" id="notify-switch">
         </label>
       </div>
+     </section>
+
+     <section class="view" id="view-admin" hidden>
+      <header class="page-head">
+        <div>
+          <p class="page-date">Видно только вам</p>
+          <h1 id="adm-title">Admin</h1>
+        </div>
+        <div class="head-btns">
+          <button type="button" class="icon-btn" id="adm-refresh" aria-label="Обновить"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg></button>
+        </div>
+      </header>
+      <div class="adm-tabs" role="tablist" aria-label="Разделы админ-панели">
+        <button type="button" class="adm-tab" role="tab" data-adm="mail" aria-label="Обратная связь" title="Обратная связь"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4 7l8 6 8-6"/></svg><span class="adm-count" hidden></span></button>
+        <button type="button" class="adm-tab" role="tab" data-adm="users" aria-label="Пользователи" title="Пользователи"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.6-3.9 3.4-6 7-6s6.4 2.1 7 6"/></svg><span class="adm-count" hidden></span></button>
+        <button type="button" class="adm-tab" role="tab" data-adm="stats" aria-label="Статистика" title="Статистика"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20.5h16"/><path d="M7 17v-5M12 17V7M17 17v-8"/></svg><span class="adm-count" hidden></span></button>
+        <button type="button" class="adm-tab" role="tab" data-adm="errors" aria-label="Журнал ошибок" title="Журнал ошибок"><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5"/><path d="M12 16.3v.2"/></svg><span class="adm-count" hidden></span></button>
+        <span class="adm-thumb" aria-hidden="true"></span>
+      </div>
+      <div id="adm-panel" class="adm-panel"></div>
      </section>
     </main>
   </div>
@@ -402,6 +435,40 @@
     </form>
   </dialog>
 
+  <dialog class="sheet" id="fb-dialog" aria-labelledby="fb-title">
+    <form id="fb-form" method="dialog" novalidate>
+      <h2 id="fb-title" tabindex="-1">Обратная связь</h2>
+      <p class="dialog-note">Выберите тему и напишите пару слов.</p>
+      <div class="fb-cats" id="fb-cats" role="radiogroup" aria-label="Тема"></div>
+      <label class="field">
+        <span>Сообщение</span>
+        <textarea id="fb-text" rows="5" maxlength="4000" placeholder="Что случилось или что хотелось бы?"></textarea>
+      </label>
+      <label class="field" id="fb-email-row">
+        <span>Почта для ответа (необязательно)</span>
+        <input type="email" id="fb-email" placeholder="почта@пример.ru" autocomplete="email" inputmode="email">
+      </label>
+      <p class="form-error" id="fb-error" role="alert"></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="fb-cancel">Отмена</button>
+        <button type="submit" class="btn primary" id="fb-send">Отправить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="adm-confirm" aria-labelledby="adm-confirm-title">
+    <form method="dialog">
+      <h2 id="adm-confirm-title" tabindex="-1"></h2>
+      <p class="dialog-note" id="adm-confirm-text"></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="adm-confirm-no">Отмена</button>
+        <button type="button" class="btn primary" id="adm-confirm-yes"></button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="sheet" id="view-dialog" aria-labelledby="view-title">
     <form method="dialog">
       <h2 id="view-title" tabindex="-1">Задача</h2>
@@ -464,8 +531,9 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="config.js?v=202612081555"></script>
-  <script src="app.js?v=202612081555"></script>
-  <script src="sync.js?v=202612081555"></script>
+  <script src="config.js?v=202612081630"></script>
+  <script src="admin.js?v=202612081630"></script>
+  <script src="app.js?v=202612081630"></script>
+  <script src="sync.js?v=202612081630"></script>
 </body>
 </html>

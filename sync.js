@@ -54,16 +54,21 @@ const Sync = {
     this.client = window.supabase.createClient(c.supabaseUrl, c.supabaseKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: "planner.auth" },
     });
+    const hooks = () => window.AdminHooks || { onClient() {}, onUser() {} };
+    hooks().onClient();
     this.client.auth.onAuthStateChange((_e, session) => {
       const was = this.user && this.user.id;
       this.user = session ? session.user : null;
       if (this.user && this.user.id !== was) this.firstSync();
+      if ((this.user && this.user.id) !== was) setTimeout(() => hooks().onUser(), 0);   // не внутри обработчика auth
       this.renderUI();
     });
     const { data } = await this.client.auth.getSession();
+    const had = this.user && this.user.id;
     this.user = data.session ? data.session.user : null;
     this.renderUI();
     if (this.user) this.firstSync();
+    if ((this.user && this.user.id) !== had || this.user) hooks().onUser();
     addEventListener("online", () => this.schedule(0));
     document.addEventListener("visibilitychange", () => { if (!document.hidden) this.schedule(0); });
     setInterval(() => this.schedule(0), 60 * 1000);
@@ -172,6 +177,7 @@ const Sync = {
   // ---------- обмен с сервером ----------
   async run() {
     if (this.busy || !this.client || !this.user) return;
+    if (this.blocked) { this.setStatus("blocked"); return; }
     if (!navigator.onLine) { this.setStatus("offline"); return; }
     this.busy = true;
     this.setStatus("syncing");
@@ -300,7 +306,9 @@ const Sync = {
       this.saveMeta({});
       localStorage.removeItem(this.OUTBOX);
       this.user = null;
+      this.blocked = null;
       this.setStatus("off");
+      if (window.AdminHooks) AdminHooks.onUser();
     });
   },
 
@@ -369,6 +377,7 @@ const Sync = {
         this.status === "syncing" ? "Синхронизация…"
         : this.status === "offline" ? `Нет сети — изменения сохранены на устройстве${pending ? ` (${pending})` : ""} и отправятся позже.`
         : this.status === "error" ? `Ошибка синхронизации: ${this.detail || ""}`
+        : this.status === "blocked" ? "Синхронизация остановлена."
         : t ? `Синхронизировано в ${t}${pending ? `, в очереди ${pending}` : ""}.` : "Подключено.";
       if (this.notesBlocked && this.status === "idle") $("sync-state").textContent += " Записи Page ждут обновления базы (SQL из supabase/notes.sql).";
     }

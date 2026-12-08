@@ -1,9 +1,9 @@
 /* Service worker Tagebuch.
  * Онлайн — всегда свежая версия из сети (и она же кладётся в кэш).
  * Офлайн — берём из кэша, поэтому приложение открывается без интернета. */
-const CACHE = "tagebuch-202612081555";
+const CACHE = "tagebuch-202612081630";
 const SHELL = [
-  "./", "index.html", "style.css", "app.js", "sync.js", "config.js", "vendor/supabase.js", "manifest.json",
+  "./", "index.html", "style.css", "app.js", "sync.js", "admin.js", "config.js", "vendor/supabase.js", "manifest.json",
   "fonts/inter-cyrillic.woff2", "fonts/inter-latin.woff2", "fonts/righteous-latin.woff2",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/favicon-32.png",
 ];
