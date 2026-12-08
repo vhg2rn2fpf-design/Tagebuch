@@ -618,7 +618,7 @@ function runSwipeAction(li, kind) {
   const id = li.dataset.id;
   if (openRow === li) openRow = null;
   if (kind === "start") startTask(id, li);
-  else if (kind === "finish") finishTask(id);
+  else if (kind === "finish") { closeSwipe(li); finishTask(id); }   // карточка уезжает на место, пока открывается окно вывода
   else if (kind === "undo") undoTask(id);
   else if (kind === "delete") deleteDayWithUndo(id, li.dataset.date);
 }
@@ -1654,8 +1654,13 @@ const FinishDialog = {
   },
 
   done() {
+    // Анимацию завершения запускаем, когда окно уже закрылось, — чтобы её было видно целиком.
+    const id = this.taskId, text = this.conclusion;
+    let ran = false;
+    const go = () => { if (!ran) { ran = true; completeTask(id, text); } };
+    this.dlg.addEventListener("close", go, { once: true });
+    setTimeout(go, 600);
     this.dlg.close();
-    completeTask(this.taskId, this.conclusion);
   },
 };
 
