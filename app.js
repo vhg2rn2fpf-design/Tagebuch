@@ -891,6 +891,7 @@ function setupForm() {
     deleteTaskWithUndo(id);
   });
   OnceCal.init();
+  setupSmoothDetails(document.getElementById("more-box"));
   document.getElementById("add-btn").addEventListener("click", () => openTaskForm(null));
 }
 
@@ -917,7 +918,7 @@ function openTaskForm(taskId, goalId = null) {
   F.onceDate.value = t && t.once ? t.once : dateKey();
   OnceCal.reset();
   setOnce(!t || !!t.once);            // новая задача — по умолчанию разовая
-  document.getElementById("more-box").open = false;
+  { const mb = document.getElementById("more-box"); mb.getAnimations({ subtree: true }).forEach(a => a.cancel()); mb.open = false; }
   updateMoreSummary();
 
 
@@ -1040,6 +1041,7 @@ function deleteDayWithUndo(id, date) {
     toast(`«${task.title}» убрана: ${day.toLowerCase()}.`, "Отменить", () => {
       Store.restoreTask(before, occ);
       render();
+      animateRowsIn(`[data-id="${CSS.escape(id)}"][data-date="${date}"]`);
     });
   };
   animateRowOut(rows, remove);
@@ -1062,11 +1064,34 @@ function deleteTaskWithUndo(id, date) {
     render();
     toast(`«${task.title}» удалена.`, "Отменить", () => {
       Store.restoreTask(task, occ);
-      flash.added = task.id;
       render();
+      animateRowsIn(`[data-id="${CSS.escape(task.id)}"]`, keepPast ? today : null);
     });
   };
   animateRowOut(rows, remove);
+}
+
+function renderHistoryIfOpen() {
+  if (!document.getElementById("view-history").hidden) renderHistory();
+}
+
+// «Отменить»: строки раскрываются по высоте, и карточка въезжает обратно с той стороны, куда уехала.
+function animateRowsIn(sel, fromDate = null) {
+  if (prefersReducedMotion()) return;
+  const r = animRate();
+  const rows = [...document.querySelectorAll(`.task${sel}, .h-item${sel}`)]
+    .filter(x => x.offsetParent && (!fromDate || x.dataset.date >= fromDate));
+  rows.forEach((row, i) => {
+    const delay = Math.min(i, 6) * 45 / r;
+    const h = row.offsetHeight, mb = parseFloat(getComputedStyle(row).marginBottom) || 0;
+    const card = row.querySelector(".task-card") || row;
+    row.style.overflow = "hidden";
+    row.animate([{ height: "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px" }, { height: h + "px", marginBottom: mb + "px" }],
+      { duration: 260 / r, delay, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "backwards" })
+      .onfinish = () => { row.style.overflow = ""; };
+    card.animate([{ transform: "translate3d(-105%,0,0)", opacity: 0 }, { transform: "none", opacity: 1 }],
+      { duration: 380 / r, delay: delay + 140 / r, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" });
+  });
 }
 
 // Карточки/строки уезжают влево и схлопываются, потом remove() перерисовывает экран.
@@ -1591,15 +1616,79 @@ function isLight(hex) {
 
 /* ================= Разделы ================= */
 
+let viewSwitch = null;
+
+// «Ещё» в форме задачи: плавное раскрытие и сворачивание вместо рывка.
+function setupSmoothDetails(details) {
+  const summary = details.querySelector("summary");
+  const body = () => [...details.children].filter(c => c !== summary);
+  summary.addEventListener("click", e => {
+    if (prefersReducedMotion()) return;
+    e.preventDefault();
+    const r = animRate();
+    const parts = body();
+    const wrapH = () => parts.reduce((s, p) => s + p.offsetHeight + (parseFloat(getComputedStyle(p).marginTop) || 0) + (parseFloat(getComputedStyle(p).marginBottom) || 0), 0);
+    details.getAnimations({ subtree: true }).forEach(a => a.finish());
+    if (!details.open) {
+      details.open = true;
+      const h = wrapH();
+      parts.forEach(p => p.animate([{ opacity: 0, transform: "translate3d(0,-6px,0)" }, { opacity: 1, transform: "none" }],
+        { duration: 300 / r, delay: 60 / r, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" }));
+      details.animate([{ height: summary.offsetHeight + "px" }, { height: summary.offsetHeight + h + "px" }],
+        { duration: 340 / r, easing: "cubic-bezier(.16, 1, .3, 1)" }).onfinish = () => details.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      details.style.overflow = "hidden";
+      setTimeout(() => { details.style.overflow = ""; }, 360 / r);
+    } else {
+      const h = details.offsetHeight;
+      details.style.overflow = "hidden";
+      parts.forEach(p => p.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160 / r, fill: "forwards" }));
+      details.animate([{ height: h + "px" }, { height: summary.offsetHeight + "px" }],
+        { duration: 280 / r, easing: "cubic-bezier(.4, 0, .2, 1)" }).onfinish = () => {
+        details.open = false;
+        details.style.overflow = "";
+        details.getAnimations({ subtree: true }).forEach(a => a.cancel());
+      };
+    }
+  });
+}
+
+// Иконка вкладки слегка «подпрыгивает» при нажатии, как в iOS.
+function bounceIcon(tab) {
+  const icon = tab.querySelector(".tab-icon");
+  if (!icon || prefersReducedMotion()) return;
+  icon.animate([
+    { transform: "scale(1)" }, { transform: "scale(.82)", offset: .3 },
+    { transform: "scale(1.12)", offset: .65 }, { transform: "scale(1)" },
+  ], { duration: 420 / animRate(), easing: "ease-out" });
+}
+
 function setupViews() {
   document.querySelectorAll(".tab[data-view]").forEach(tab => {
     tab.addEventListener("click", () => {
       if (tab.disabled || tab.classList.contains("is-active")) return;
+      const tabs = [...document.querySelectorAll(".tab[data-view]")];
+      const prevTab = tabs.find(t => t.classList.contains("is-active"));
+      const dir = prevTab && tabs.indexOf(tab) < tabs.indexOf(prevTab) ? -1 : 1;   // вправо по вкладкам — экран приходит справа
       document.querySelectorAll(".tab").forEach(t => t.classList.toggle("is-active", t === tab));
-      document.querySelectorAll(".view").forEach(v => { v.hidden = v.id !== `view-${tab.dataset.view}`; });
-      if (tab.dataset.view === "history") { stripMonth = 0; renderHistory(); }
-      if (tab.dataset.view === "goals") renderGoals();
-      window.scrollTo(0, 0);
+      bounceIcon(tab);
+      const from = [...document.querySelectorAll(".view")].find(v => !v.hidden);
+      const to = document.getElementById(`view-${tab.dataset.view}`);
+      const show = () => {
+        document.querySelectorAll(".view").forEach(v => { v.hidden = v !== to; v.style.animation = "none"; });
+        if (tab.dataset.view === "history") { stripMonth = 0; renderHistory(); }
+        if (tab.dataset.view === "goals") renderGoals();
+        window.scrollTo(0, 0);
+        if (!prefersReducedMotion()) to.animate([
+          { opacity: 0, transform: `translate3d(${dir * 18}px,0,0)` }, { opacity: 1, transform: "none" },
+        ], { duration: 190 / animRate(), easing: "cubic-bezier(.16, 1, .3, 1)" });
+      };
+      // Всего ~0,3 с, как раньше: старый экран тает (0,11 с), новый въезжает (0,19 с).
+      if (!from || from === to || prefersReducedMotion()) return show();
+      viewSwitch && viewSwitch.cancel();
+      viewSwitch = from.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translate3d(${-dir * 10}px,0,0)` }],
+        { duration: 110 / animRate(), easing: "ease-in" });
+      viewSwitch.onfinish = () => { viewSwitch = null; show(); };
+      viewSwitch.oncancel = () => { viewSwitch = null; };
     });
   });
 }
@@ -1740,6 +1829,24 @@ function stripMonthDate() {
   return new Date(n.getFullYear(), n.getMonth() + stripMonth, 1);
 }
 
+// Кружок выбора плавно переезжает от прошлой выбранной даты (или от сегодня) к новой.
+function movePill(strip, b) {
+  const pill = strip.querySelector(".ds-pill");
+  const prev = strip.querySelector(".ds-day.is-selected") || strip.querySelector(".ds-day.is-today");
+  const place = x => `translate3d(${x.offsetLeft}px, ${x.offsetTop}px, 0)`;
+  pill.style.width = b.offsetWidth + "px";
+  pill.style.height = b.offsetHeight + "px";
+  if (!pill.classList.contains("is-on") || !prev || prefersReducedMotion()) {
+    pill.style.transition = "none";
+    pill.style.transform = place(prev && !prefersReducedMotion() ? prev : b);
+    pill.classList.add("is-on");
+    void pill.offsetWidth;
+  }
+  pill.style.transition = "";
+  pill.style.transform = place(b);
+  pill.classList.toggle("on-today", b.classList.contains("is-today"));
+}
+
 function renderDateStrip(firstKey) {
   stripFirstKey = firstKey;
   const strip = document.getElementById("date-strip");
@@ -1747,7 +1854,7 @@ function renderDateStrip(firstKey) {
   const m = stripMonthDate();
   const name = m.toLocaleDateString("ru-RU", { month: "long", ...(m.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
   document.getElementById("ds-title").textContent = (name.charAt(0).toUpperCase() + name.slice(1)).replace(" г.", "");
-  strip.replaceChildren();
+  strip.replaceChildren(el("span", "ds-pill"));
   for (let d = new Date(m); d.getMonth() === m.getMonth(); d = addDays(d, 1)) {
     const key = dateKey(d);
     const kind = key < todayKey ? "past" : key === todayKey ? "today" : "future";
@@ -1758,6 +1865,7 @@ function renderDateStrip(firstKey) {
     if (kind !== "today" && !document.querySelector(`#history .h-day[data-date="${key}"]`)) b.classList.add("is-empty");
     b.addEventListener("click", () => {
       const t = document.querySelector(`#history .h-day[data-date="${key}"]`);
+      movePill(strip, b);
       strip.querySelectorAll(".ds-day").forEach(x => x.classList.toggle("is-selected", x === b));
       if (!t) { toast(key === todayKey ? "Сегодняшние задачи — на главном экране." : "В этот день задач нет."); return; }
       t.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
@@ -2253,12 +2361,24 @@ function toast(text, actionLabel, onAction) {
   if (actionLabel) {
     const b = el("button", "toast-action", actionLabel);
     b.type = "button";
-    b.addEventListener("click", () => { node.hidden = true; clearTimeout(toastTimer); onAction(); });
+    b.addEventListener("click", () => { hideToast(); clearTimeout(toastTimer); onAction(); });
     node.append(b);
   }
+  node.getAnimations().forEach(a => a.cancel());
   node.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { node.hidden = true; }, actionLabel ? 5000 : 3000);
+  toastTimer = setTimeout(hideToast, actionLabel ? 5000 : 3000);
+}
+
+// Уведомление уезжает вниз и тает.
+function hideToast() {
+  const node = document.getElementById("toast");
+  if (node.hidden) return;
+  if (prefersReducedMotion()) { node.hidden = true; return; }
+  node.style.pointerEvents = "none";
+  node.animate([{ opacity: 1, transform: "translate(-50%, 0)" }, { opacity: 0, transform: "translate(-50%, 16px)" }],
+    { duration: 240 / animRate(), easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" })
+    .onfinish = a => { node.hidden = true; node.style.pointerEvents = ""; node.getAnimations().forEach(x => x.cancel()); };
 }
 
 function addDemoData() {

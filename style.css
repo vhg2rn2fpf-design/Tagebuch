@@ -1040,3 +1040,17 @@ html.pointer-input .h-item:focus, html.pointer-input .task-card:focus, html.poin
 /* Плавность на телефоне: окно и уезжающие карточки — на отдельном слое GPU, без пересчёта страницы под ними */
 .sheet[open], .sheet.is-closing { will-change: transform, opacity; contain: layout paint; backface-visibility: hidden; }
 .task-card { backface-visibility: hidden; }
+
+/* Кружок выбора в полосе дат — один, переезжает от даты к дате */
+.date-strip { position: relative; }
+.ds-pill {
+  position: absolute; left: 0; top: 0; border-radius: 50%;
+  background: var(--accent-soft); opacity: 0; pointer-events: none;
+  transition: transform .38s cubic-bezier(.16, 1, .3, 1), opacity .2s;
+  will-change: transform;
+}
+.ds-pill.is-on { opacity: 1; }
+.ds-pill.on-today { opacity: 0; }
+.ds-day { position: relative; z-index: 1; }
+.ds-day.is-selected:not(.is-today) { background: none; }
+html[data-motion="off"] .ds-day.is-selected:not(.is-today) { background: var(--accent-soft); }
