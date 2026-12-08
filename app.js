@@ -1527,13 +1527,13 @@ const DayStack = {
     if (prefersReducedMotion() || !rows.length) { render(); return; }
     // Конец дня на Mac — в 2 раза медленнее (просьба владельца); «Свернуть» и телефон — как в эталоне.
     // Финал дня (просьбы владельца): на телефоне весь финал в 1,5 раза медленнее;
-    // на Mac подъём и угасание текста в 2 раза медленнее, а пауза, надпись и звезда — точь-в-точь как при «Свернуть».
+    // на Mac всё в 2 раза медленнее, но надпись и звезда начинаются сразу после короткой паузы, как при «Свернуть».
     const mac = animRate() < 1;
     const k = finale ? (mac ? 2 : 1.5) : 1;
     const T = Object.fromEntries(Object.entries(this.T).map(([n, v]) => [n, v * k])), dur = T.move;
     T.starGap = 60 * k;
     if (finale && mac) {
-      Object.assign(T, { label: T.move + (this.T.label - this.T.move), labelIn: this.T.labelIn, starIn: this.T.starIn, starGap: 60 });
+      T.label = T.move + (this.T.label - this.T.move);    // загораются раньше: пауза после подъёма как при «Свернуть», скорость — ×2
     }
     this.busy(T.label + T.starGap + T.starIn + 100);
     const radius = getComputedStyle(rows[0].querySelector(".task-card")).borderRadius;
