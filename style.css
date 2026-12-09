@@ -1530,3 +1530,4 @@ body.gated { overflow: hidden; }
 .doc-row { width: 100%; display: flex; align-items: center; justify-content: space-between; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .doc-row span:last-child { color: var(--muted); font-size: 20px; }
 .danger-link { color: var(--danger); margin-top: 12px; }
+.sr-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 8px; }

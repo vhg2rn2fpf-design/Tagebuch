@@ -74,6 +74,14 @@ export const Page = {
       const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
       if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) this.go(dx < 0 ? 1 : -1);
     }, { passive: true });
+    // Стрелки ← → на клавиатуре — соседний день (когда не печатаем и нет окон).
+    document.addEventListener("keydown", e => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || this.tag) return;
+      if (document.getElementById("view-page").hidden || document.querySelector("dialog[open]")) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName)) return;
+      this.go(e.key === "ArrowLeft" ? -1 : 1);
+    });
     // Нажатие на #хештег в тексте — открыть его.
     body.addEventListener("click", e => {
       const t = e.target.closest(".pg-tag-inline");
