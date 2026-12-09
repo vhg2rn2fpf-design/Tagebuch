@@ -1530,3 +1530,9 @@ body.gated { overflow: hidden; }
 .doc-row { width: 100%; display: flex; align-items: center; justify-content: space-between; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .doc-row span:last-child { color: var(--muted); font-size: 20px; }
 .danger-link { color: var(--danger); margin-top: 12px; }
+
+/* Вход: показать пароль, повторное письмо */
+.pass-wrap { position: relative; display: block; }
+.pass-wrap input { padding-right: 84px !important; }
+.pass-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--accent); font: inherit; font-size: .85rem; padding: 6px 8px; cursor: pointer; border-radius: 8px; }
+#auth-resend { display: block; margin: 0 0 10px; }

@@ -244,6 +244,13 @@ export const Auth = {
     $("login-form").addEventListener("submit", e => { e.preventDefault(); this.submit(); });
     $("auth-switch").addEventListener("click", () => this.setMode(this.mode === "signup" ? "login" : "signup"));
     $("auth-forgot").addEventListener("click", () => this.setMode("reset"));
+    $("auth-eye").addEventListener("click", () => {
+      const show = $("sync-pass").type === "password";
+      $("sync-pass").type = show ? "text" : "password";
+      $("auth-eye").textContent = show ? "Скрыть" : "Показать";
+      $("auth-eye").setAttribute("aria-pressed", String(show));
+    });
+    $("auth-resend").addEventListener("click", () => this.resend());
     $("delacc-open").addEventListener("click", () => {
       $("delacc-sure").checked = false; $("delacc-yes").disabled = true; $("delacc-error").textContent = "";
       $("delacc-dialog").showModal();
@@ -256,11 +263,17 @@ export const Auth = {
     const $ = id => document.getElementById(id);
     $("sync-error").textContent = "";
     $("sync-pass").value = "";
+    $("sync-pass").type = "password"; $("auth-eye").textContent = "Показать";
+    $("auth-resend").hidden = true;
+    try { if (!$("sync-email").value) $("sync-email").value = localStorage.getItem("planner.lastEmail") || ""; } catch (e) {}
     $("auth-consent").checked = false;
     $("auth-legal").querySelectorAll("details").forEach(d => { d.open = false; });
     this.setMode(mode, true);
     $("login-dialog").showModal();
-    $("login-title").focus({ preventScroll: true });
+    // Курсор сразу в первое пустое поле (на телефоне — только если почты ещё нет, чтобы не прыгала клавиатура).
+    if (mode !== "newpass" && !$("sync-email").value) $("sync-email").focus();
+    else if (mode !== "reset" && !matchMedia("(pointer: coarse)").matches) $("sync-pass").focus();
+    else $("login-title").focus({ preventScroll: true });
   },
 
   setMode(mode, instant) {
@@ -285,6 +298,7 @@ export const Auth = {
     $("sync-pass").autocomplete = mode === "login" ? "current-password" : "new-password";
     $("auth-legal").hidden = mode !== "signup";
     $("sync-error").textContent = "";
+    $("auth-resend").hidden = true;
     // Смена режима внутри открытого окна — мягкое перетекание.
     if (!instant && prev !== mode && !prefersReducedMotion()) {
       $("login-form").animate([{ opacity: .4, transform: "translate3d(0,4px,0)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
@@ -332,11 +346,16 @@ export const Auth = {
     const err = document.getElementById("sync-error");
     const { error } = await client.auth.signInWithPassword(c);
     if (error) {
-      err.textContent = /confirm/i.test(error.message)
+      const unconfirmed = /confirm/i.test(error.message);
+      err.textContent = unconfirmed
         ? "Почта ещё не подтверждена: откройте письмо и нажмите ссылку, потом войдите снова."
-        : "Неверная почта или пароль.";
+        : /rate|too many|seconds/i.test(error.message) ? "Слишком много попыток. Подождите минуту."
+        : /fetch|network|failed/i.test(error.message) ? "Нет связи с сервером. Проверьте интернет."
+        : "Неверная почта или пароль. Забыли пароль? Нажмите «Забыли пароль?» ниже.";
+      document.getElementById("auth-resend").hidden = !unconfirmed;
       return;
     }
+    try { localStorage.setItem("planner.lastEmail", c.email); } catch (e) {}
     document.getElementById("sync-pass").value = "";
     document.getElementById("login-dialog").close();
     toast("Вход выполнен. Синхронизирую…");
@@ -353,11 +372,23 @@ export const Auth = {
       return;
     }
     localStorage.setItem("planner.consent", JSON.stringify({ version: LEGAL_VERSION, at }));
+    try { localStorage.setItem("planner.lastEmail", c.email); } catch (e) {}
     document.getElementById("sync-pass").value = "";
     if (data.session) { document.getElementById("login-dialog").close(); toast("Аккаунт создан. Синхронизирую…"); return; }
     this.setMode("login");
     document.getElementById("sync-login-hint").textContent =
       `Письмо отправлено на ${c.email}. Нажмите в нём ссылку — вы войдёте автоматически. Или подтвердите почту и войдите здесь.`;
+  },
+
+  async resend() {
+    const err = document.getElementById("sync-error");
+    const email = document.getElementById("sync-email").value.trim();
+    const client = await this.client().catch(() => null);
+    if (!client) { err.textContent = "Нет связи с сервером. Проверьте интернет."; return; }
+    const { error } = await client.auth.resend({ type: "signup", email, options: { emailRedirectTo: location.origin + location.pathname } });
+    document.getElementById("auth-resend").hidden = true;
+    err.textContent = error ? (/rate|limit|seconds/i.test(error.message) ? "Слишком часто. Подождите минуту." : `Не удалось отправить: ${error.message}`) : "";
+    if (!error) toast("Письмо отправлено ещё раз.");
   },
 
   async sendReset(client, c) {
