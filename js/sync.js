@@ -81,7 +81,9 @@ export const Sync = {
     if ((this.user && this.user.id) !== had || this.user) hooks().onUser();
     if (window.Auth) Auth.onUser(this.user);
     addEventListener("online", () => this.schedule(0));
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) this.schedule(0); });
+    // Вернулись в приложение — синхронизировать; уходим в фон — отправить накопленное, пока вкладку не выгрузили.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden || Object.keys(this.outbox()).length) this.schedule(0); });
+    addEventListener("offline", () => this.setStatus("offline"));
     setInterval(() => this.schedule(0), 60 * 1000);
   },
 
@@ -196,13 +198,27 @@ export const Sync = {
       await this.push();
       await this.pull();
       this.lastOk = new Date();
+      this.fails = 0;
       this.setStatus("idle");
     } catch (e) {
       console.warn("Sync", e);
-      this.setStatus(navigator.onLine ? "error" : "offline", e.message || String(e));
+      this.setStatus(navigator.onLine ? "error" : "offline", this.friendly(e));
+      // Сбой не должен ждать минуту до следующего тика: повтор через 15 с, 30 с, 1 мин … до 5 мин.
+      this.fails = (this.fails || 0) + 1;
+      if (navigator.onLine) setTimeout(() => this.schedule(0), Math.min(15000 * 2 ** (this.fails - 1), 300000));
     } finally {
       this.busy = false;
     }
+  },
+
+  // Понятное сообщение вместо технического текста ошибки.
+  friendly(e) {
+    const m = String((e && e.message) || e || "");
+    if (/failed to fetch|networkerror|load failed|network request/i.test(m)) return "нет связи с сервером, попробуем ещё раз";
+    if (/jwt|token|not authenticated|401/i.test(m + (e && e.status))) return "нужно войти заново";
+    if (/timeout|timed out|504|502|503/i.test(m)) return "сервер не отвечает, попробуем ещё раз";
+    if (/quota|exceeded|storage/i.test(m)) return "на устройстве закончилось место";
+    return "что-то пошло не так, попробуем ещё раз";
   },
 
   async push() {
@@ -315,8 +331,21 @@ export const Sync = {
     });
   },
 
+  // Точка на вкладке «Настройки»: оранжевая — есть неотправленное или нет сети, красная — ошибка.
+  renderDot() {
+    const icon = document.querySelector('.tab[data-view="settings"] .tab-icon');
+    if (!icon) return;
+    let d = icon.querySelector(".sync-dot");
+    const pending = this.user ? Object.keys(this.outbox()).length : 0;
+    const level = !this.user ? "" : this.status === "error" ? "bad" : (this.status === "offline" || (pending && this.status !== "syncing")) ? "warn" : "";
+    if (!level) { if (d) d.remove(); return; }
+    if (!d) { d = document.createElement("i"); d.className = "sync-dot"; icon.append(d); }
+    d.dataset.level = level;
+  },
+
   renderUI() {
     const $ = id => document.getElementById(id);
+    this.renderDot();
     if (!$("sync-card")) return;
     const signed = !!this.user;
     $("sync-off").hidden = this.configured();
@@ -329,7 +358,7 @@ export const Sync = {
       $("sync-state").textContent =
         this.status === "syncing" ? "Синхронизация…"
         : this.status === "offline" ? `Нет сети — изменения сохранены на устройстве${pending ? ` (${pending})` : ""} и отправятся позже.`
-        : this.status === "error" ? `Ошибка синхронизации: ${this.detail || ""}`
+        : this.status === "error" ? `Не удалось синхронизировать: ${this.detail || "неизвестная ошибка"}. Данные на устройстве целы.`
         : this.status === "blocked" ? "Синхронизация остановлена."
         : t ? `Синхронизировано в ${t}${pending ? `, в очереди ${pending}` : ""}.` : "Подключено.";
       if (this.notesBlocked && this.status === "idle") $("sync-state").textContent += " Записи Page ждут обновления базы (SQL из supabase/notes.sql).";

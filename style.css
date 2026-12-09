@@ -1530,3 +1530,8 @@ body.gated { overflow: hidden; }
 .doc-row { width: 100%; display: flex; align-items: center; justify-content: space-between; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .doc-row span:last-child { color: var(--muted); font-size: 20px; }
 .danger-link { color: var(--danger); margin-top: 12px; }
+
+/* Точка состояния синхронизации на вкладке «Настройки» */
+.tab-icon { position: relative; }
+.sync-dot { position: absolute; top: -2px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: #f5a524; box-shadow: 0 0 0 2px var(--bg, #fff); }
+.sync-dot[data-level="bad"] { background: #e5484d; }
