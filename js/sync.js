@@ -1,10 +1,18 @@
+import { Auth } from "./account.js";
+import { renderGoals } from "./goals.js";
+import { renderHistory } from "./history.js";
+import { Page } from "./page.js";
+import { safeRender } from "./scheduler.js";
+import { Store } from "./store.js";
+import { render } from "./tasks.js";
+
 /* ================= Синхронизация через Supabase (этап 8) =================
  * Вход — почта и пароль (менять шаблоны писем на бесплатном тарифе Supabase нельзя, поэтому не код).
  * Каждая задача / выполнение / цель — строка в таблице items (kind, id, data, deleted).
  * Устройство хранит всё локально (работает офлайн), изменения копит в «исходящих»
  * (planner.outbox) и отправляет, когда есть сеть. Забирает только строки, изменённые
  * на сервере после прошлого раза. Конфликт: побеждает более позднее изменение (data.updatedAt). */
-const Sync = {
+export const Sync = {
   OUTBOX: "planner.outbox",
   META: "planner.sync",
   client: null,
@@ -302,7 +310,7 @@ const Sync = {
       this.user = null;
       this.blocked = null;
       this.setStatus("off");
-      if (window.AdminHooks) AdminHooks.onUser();
+      if (window.AdminHooks) window.AdminHooks.onUser();
       if (window.Auth) Auth.onUser(null);
     });
   },
@@ -330,4 +338,4 @@ const Sync = {
 };
 
 window.Sync = Sync;
-Sync.init();
+

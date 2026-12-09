@@ -1,8 +1,14 @@
+import { plural } from "./goals.js";
+import { prefersReducedMotion } from "./motion.js";
+import { DB } from "./store.js";
+import { Sync } from "./sync.js";
+import { toast } from "./toast.js";
+import { el } from "./utils.js";
+
 /* ================= Аккаунт: приветствие, пробный период, вход/регистрация, сброс пароля, удаление =================
  * До регистрации всё лежит только в браузере. Первые 7 дней можно пользоваться без аккаунта:
  * в углу кружок с числом оставшихся дней (меньше суток — часов). Потом приложение просит войти;
  * данные пробного периода при первом входе уходят в аккаунт (Sync.pushAll). */
-"use strict";
 
 const LEGAL_VERSION = "2026-12-08";
 const LEGAL = {
@@ -229,7 +235,7 @@ const Onboard = {
 };
 
 /* ---------- Вход, регистрация, сброс пароля ---------- */
-const Auth = {
+export const Auth = {
   mode: "login",
   setup() {
     const $ = id => document.getElementById(id);
@@ -420,9 +426,12 @@ const Auth = {
 };
 window.Auth = Auth;
 
-Legal.setup();
-Gate.setup();
-Auth.setup();
-Trial.setup();
-Onboard.setup();
-document.getElementById("delacc-open").hidden = true;
+export function initAccount() {
+  Legal.setup();
+  Gate.setup();
+  Auth.setup();
+  Trial.setup();
+  Onboard.setup();
+  document.getElementById("delacc-open").hidden = true;
+}
+

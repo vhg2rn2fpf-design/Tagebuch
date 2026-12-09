@@ -1,9 +1,14 @@
+import { plural } from "./goals.js";
+import { prefersReducedMotion } from "./motion.js";
+import { Sync } from "./sync.js";
+import { toast } from "./toast.js";
+import { el } from "./utils.js";
+
 /* ================= Обратная связь, журнал ошибок, админ-панель =================
  * Файл грузится ДО app.js, чтобы журнал ловил ошибки с самого начала.
  * Всё остальное (el, toast, Store, Sync) берётся уже во время работы.
  * Права проверяет база (supabase/admin.sql): админ видит обратную связь, ошибки,
  * список аккаунтов и ЧИСЛА — но не сами задачи и записи пользователей. */
-"use strict";
 
 const appVersion = () => {
   const s = document.querySelector('script[src*="app.js"]');
@@ -648,3 +653,4 @@ window.AdminHooks = {
 };
 addEventListener("online", () => { ErrLog.flush(); Feedback.flush(); });
 document.addEventListener("DOMContentLoaded", () => { Feedback.setup(); Admin.setup(); });
+
