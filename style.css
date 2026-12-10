@@ -1550,3 +1550,8 @@ body.gated { overflow: hidden; }
   .goal-add-sub { opacity: 0; transition: opacity .15s, border-color .15s; }
   .goal-row:hover > .goal-add-sub, .goal-row:focus-within > .goal-add-sub, .goal-add-sub:focus-visible { opacity: 1; }
 }
+
+/* Точка состояния синхронизации на вкладке «Настройки» */
+.tab-icon { position: relative; }
+.sync-dot { position: absolute; top: -2px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: #f5a524; box-shadow: 0 0 0 2px var(--bg, #fff); }
+.sync-dot[data-level="bad"] { background: #e5484d; }

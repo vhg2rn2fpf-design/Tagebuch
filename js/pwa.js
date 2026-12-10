@@ -14,3 +14,6 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
     });
   });
 }
+
+// Просим браузер не выгружать данные приложения при нехватке места (иначе задачи могут пропасть).
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
