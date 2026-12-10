@@ -12,6 +12,12 @@ export const PageCal = {
     this.btn.addEventListener("click", () => (this.box.hidden ? this.open() : this.collapse()));
     document.getElementById("pg-cal-prev").addEventListener("click", () => this.shift(-1));
     document.getElementById("pg-cal-next").addEventListener("click", () => this.shift(1));
+    // Календарь остаётся открытым при выборе дат; закрывается, когда страницу прокрутили вниз.
+    let y0 = 0;
+    window.addEventListener("scroll", () => {
+      if (this.box.hidden || this.closing) { y0 = window.scrollY; return; }
+      if (window.scrollY > y0 + 40 && window.scrollY > 80) this.collapse();
+    }, { passive: true });
   },
   open() {
     const d = parseDateKey(Page.date);
@@ -65,7 +71,6 @@ export const PageCal = {
         Page.date = key;
         this.draw();
         Page.render(dir);
-        setTimeout(() => this.collapse(), 260 / animRate());   // дать увидеть выбранный день
       });
       cells.push(b);
     }
