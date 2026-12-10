@@ -449,7 +449,10 @@
       </label>
       <label class="field" id="auth-pass-row">
         <span id="auth-pass-label">Пароль</span>
-        <input type="password" id="sync-pass" placeholder="от 6 символов" autocomplete="current-password">
+        <span class="pass-wrap">
+          <input type="password" id="sync-pass" placeholder="от 6 символов" autocomplete="current-password">
+          <button type="button" class="pass-eye" id="auth-eye" aria-pressed="false">Показать</button>
+        </span>
       </label>
       <div class="auth-legal" id="auth-legal" hidden>
         <details class="legal-fold">
@@ -466,6 +469,7 @@
         </label>
       </div>
       <p class="form-error" id="sync-error" role="alert"></p>
+      <button type="button" class="link-btn" id="auth-resend" hidden>Отправить письмо ещё раз</button>
       <div class="auth-links">
         <button type="button" class="link-btn" id="auth-forgot">Забыли пароль?</button>
         <button type="button" class="link-btn" id="auth-switch">Нет аккаунта? Создать</button>
