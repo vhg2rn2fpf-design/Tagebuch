@@ -54,6 +54,30 @@ function goalProgress(id) {
   return { tasks: taskIds.size, done, total };
 }
 
+// Сворачивание/разворачивание ветки с плавной анимацией высоты.
+function toggleGoal(id, wasCollapsed) {
+  const ease = "cubic-bezier(.25, .9, .3, 1)";
+  const find = () => document.querySelector(`#goal-tree .goal[data-id="${id}"] > .goal-tree`);
+  if (wasCollapsed) {
+    collapsedGoals.delete(id);
+    renderGoals();
+    const ul = find();
+    if (ul && !prefersReducedMotion()) {
+      const h = ul.getBoundingClientRect().height;
+      ul.style.overflow = "hidden";
+      ul.animate([{ height: "0px", opacity: 0 }, { height: h + "px", opacity: 1 }], { duration: 300, easing: ease })
+        .finished.then(() => { ul.style.overflow = ""; }, () => {});
+    }
+    return;
+  }
+  const ul = find();
+  collapsedGoals.add(id);
+  if (!ul || prefersReducedMotion()) { renderGoals(); return; }
+  ul.style.overflow = "hidden";
+  ul.animate([{ height: ul.getBoundingClientRect().height + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 260, easing: ease, fill: "forwards" })
+    .finished.then(renderGoals, renderGoals);
+}
+
 function goalRow(g) {
   const kids = childGoals(g.id);
   const li = el("li", "goal");
@@ -71,8 +95,7 @@ function goalRow(g) {
     tog.setAttribute("aria-label", collapsed ? "Развернуть" : "Свернуть");
     tog.addEventListener("click", e => {
       e.stopPropagation();
-      collapsed ? collapsedGoals.delete(g.id) : collapsedGoals.add(g.id);
-      renderGoals();
+      toggleGoal(g.id, collapsed);
     });
   } else {
     tog.classList.add("is-leaf");
@@ -89,6 +112,12 @@ function goalRow(g) {
   if (p.tasks) meta.push(`${p.tasks} ${plural(p.tasks, "задача", "задачи", "задач")}`);
   if (p.total) meta.push(`выполнено ${p.done} из ${p.total}`);
   if (meta.length) body.append(el("p", "goal-meta", meta.join(" · ")));
+  if (!p.tasks) {
+    const q = el("button", "link-btn goal-quick-task", "+ добавить задачу");
+    q.type = "button";
+    q.addEventListener("click", e => { e.stopPropagation(); openTaskForm(null, g.id); });
+    body.append(q);
+  }
   if (g.comment) body.append(el("p", "goal-comment", g.comment));
   if (p.total) {
     const bar = el("div", "goal-bar");

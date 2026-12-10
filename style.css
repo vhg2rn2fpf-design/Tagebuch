@@ -1530,3 +1530,6 @@ body.gated { overflow: hidden; }
 .doc-row { width: 100%; display: flex; align-items: center; justify-content: space-between; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .doc-row span:last-child { color: var(--muted); font-size: 20px; }
 .danger-link { color: var(--danger); margin-top: 12px; }
+
+/* Цели: быстрое добавление задачи */
+.goal-quick-task { margin-top: 4px; padding: 0; font-size: 13px; }
