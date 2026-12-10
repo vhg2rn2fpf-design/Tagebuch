@@ -62,8 +62,10 @@ export const Page = {
     $("pg-next").addEventListener("click", () => this.go(1));
     $("pg-today").addEventListener("click", () => { this.date = dateKey(); this.render("fade"); });
     $("pg-add").addEventListener("click", () => this.add());
+    $("pg-cancel").addEventListener("click", () => this.compose(false));
     $("pg-input").addEventListener("keydown", e => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.add(); }
+      if (e.key === "Escape") { e.preventDefault(); this.compose(false); }
     });
     // Свайп по экрану влево/вправо — соседний день (как листать страницы).
     let sx = 0, sy = 0, on = false;
@@ -94,6 +96,34 @@ export const Page = {
     $("note-cancel").addEventListener("click", () => $("note-dialog").close());
     $("note-save").addEventListener("click", () => this.saveEdit());
     $("note-delete").addEventListener("click", () => this.deleteEdit());
+  },
+
+  // Плашка новой записи: раскрывается сверху, записи плавно спускаются.
+  compose(open, instant) {
+    const box = document.getElementById("pg-compose"), tab = document.querySelector('.tab[data-view="page"]');
+    if (open === undefined) open = box.hidden;
+    if (open === !box.hidden) return;
+    tab.classList.toggle("is-open", open);
+    if (this.composeAnim) { this.composeAnim.cancel(); this.composeAnim = null; }
+    const quick = instant || prefersReducedMotion();
+    const ease = "cubic-bezier(.16, 1, .3, 1)";
+    const squeeze = { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", marginBottom: "0px", borderWidth: "0px" };
+    if (open) {
+      box.hidden = false;
+      if (quick) { document.getElementById("pg-input").focus({ preventScroll: true }); return; }
+      const h = box.offsetHeight;
+      box.style.overflow = "hidden";
+      this.composeAnim = box.animate([squeeze, { height: h + "px", opacity: 1 }], { duration: 340, easing: ease });
+      this.composeAnim.onfinish = () => { box.style.overflow = ""; this.composeAnim = null; };
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      document.getElementById("pg-input").focus({ preventScroll: true });
+    } else {
+      if (quick) { box.hidden = true; return; }
+      box.style.overflow = "hidden";
+      document.activeElement && document.activeElement.blur && document.activeElement.blur();
+      this.composeAnim = box.animate([{ height: box.offsetHeight + "px", opacity: 1 }, squeeze], { duration: 260, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" });
+      this.composeAnim.onfinish = () => { box.hidden = true; box.style.overflow = ""; this.composeAnim.cancel(); this.composeAnim = null; };
+    }
   },
 
   go(step) {
@@ -212,7 +242,7 @@ export const Page = {
       $("pg-title").textContent = this.tag;
       const k = notes.length, w = k % 10 === 1 && k % 100 !== 11 ? "дополнение" : [2, 3, 4].includes(k % 10) && ![12, 13, 14].includes(k % 100) ? "дополнения" : "дополнений";
       $("pg-weekday").textContent = `${k} ${w}`;
-      if (!notes.length) frag.push(el("p", "pg-empty", "С этим хештегом пока ничего нет. Напишите ниже — хештег добавится сам."));
+      if (!notes.length) frag.push(el("p", "pg-empty", "С этим хештегом пока ничего нет. Нажмите ✦ «Запись» — хештег добавится сам."));
       // По дням, новые сверху.
       let cur = null, list = null;
       for (const n of notes) {
@@ -235,7 +265,7 @@ export const Page = {
       $("pg-next").disabled = this.date >= today;
       $("pg-today").hidden = this.date === today;
       const notes = this.notesOn(this.date);
-      if (!notes.length) frag.push(el("p", "pg-empty", this.date === today ? "Запись дня пока пуста. Напишите первое дополнение ниже." : "В этот день записей нет."));
+      if (!notes.length) frag.push(el("p", "pg-empty", this.date === today ? "Запись дня пока пуста. Нажмите ✦ «Запись» внизу и напишите первое дополнение." : "В этот день записей нет."));
       else { const list = el("ul", "pg-list card"); notes.forEach(n => list.append(this.noteRow(n))); frag.push(list); }
       $("pg-hint").textContent = this.date === today ? "" : "Дополнение к записи за этот день";
     }
@@ -332,6 +362,7 @@ export const Page = {
     Store.data.notes.push(n);
     Store.save();
     input.value = "";
+    this.compose(false);
     this.selTags = new Set(this.tag ? [this.tag] : []);
     const wasEmpty = !!document.querySelector("#pg-body .pg-empty");
     this.render();

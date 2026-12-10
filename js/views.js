@@ -55,7 +55,9 @@ function bounceIcon(tab) {
 export function setupViews() {
   document.querySelectorAll(".tab[data-view]").forEach(tab => {
     tab.addEventListener("click", () => {
-      if (tab.disabled || tab.classList.contains("is-active")) return;
+      if (tab.disabled) return;
+      // Уже на Page — вкладка стала «+ Запись»: раскрыть или свернуть плашку записи.
+      if (tab.classList.contains("is-active")) { if (tab.dataset.view === "page") { bounceIcon(tab); Page.compose(); } return; }
       const tabs = [...document.querySelectorAll(".tab[data-view]")];
       const prevTab = tabs.find(t => t.classList.contains("is-active"));
       const dir = prevTab && tabs.indexOf(tab) < tabs.indexOf(prevTab) ? -1 : 1;   // вправо по вкладкам — экран приходит справа
@@ -67,6 +69,7 @@ export function setupViews() {
         document.querySelectorAll(".view").forEach(v => { v.hidden = v !== to; v.style.animation = "none"; });
         if (tab.dataset.view === "history") { setStripMonth(0); renderHistory(); }
         if (tab.dataset.view === "goals") renderGoals();
+        Page.compose(false, true);
         if (tab.dataset.view === "page") Page.render();
         window.scrollTo(0, 0);
         if (!prefersReducedMotion()) to.animate([

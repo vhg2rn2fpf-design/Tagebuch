@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612091851">
+  <link rel="stylesheet" href="style.css?v=202612100707">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -42,7 +42,7 @@
         <span class="tab-icon" aria-hidden="true">✓</span><span>Задачи</span>
       </button>
       <button class="tab" data-view="page">
-        <span class="tab-icon" aria-hidden="true"><svg class="tab-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8.5L18 7v13.5H6z"/><path d="M14.5 3.5V7H18"/><path d="M9 11.5h6M9 15h6"/></svg></span><span>Page</span>
+        <span class="tab-icon" aria-hidden="true"><svg class="tab-svg tab-doc" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8.5L18 7v13.5H6z"/><path d="M14.5 3.5V7H18"/><path d="M9 11.5h6M9 15h6"/></svg><svg class="tab-svg tab-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C12.7 6.6 17.4 11.3 24 12C17.4 12.7 12.7 17.4 12 24C11.3 17.4 6.6 12.7 0 12C6.6 11.3 11.3 6.6 12 0Z"/></svg></span><span class="tab-label tab-label-page">Page</span><span class="tab-label tab-label-add">Запись</span>
       </button>
       <button class="tab" data-view="history">
         <span class="tab-icon" aria-hidden="true"><svg class="tab-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11M6.5 20.5h11"/><path d="M8 3.5c0 4.2 4 5.6 4 8.5s-4 4.3-4 8.5M16 3.5c0 4.2-4 5.6-4 8.5s4 4.3 4 8.5"/></svg></span><span>История</span>
@@ -122,15 +122,16 @@
         <button type="button" class="link-btn" id="pg-today" hidden>К сегодня</button>
         <button type="button" class="ds-arrow" id="pg-next" aria-label="Следующий день">›</button>
       </div>
-      <div id="pg-body"></div>
-      <div class="pg-compose card">
+      <div class="pg-compose card" id="pg-compose" hidden>
         <textarea id="pg-input" rows="3" maxlength="5000" placeholder="Что нового?"></textarea>
         <div class="pg-tagpick" id="pg-tagpick" aria-label="Хештеги"></div>
         <div class="pg-compose-foot">
           <span class="pg-hint" id="pg-hint"></span>
-          <button type="button" class="btn primary small" id="pg-add">Добавить</button>
+          <div><button type="button" class="btn small" id="pg-cancel">Отмена</button>
+          <button type="button" class="btn primary small" id="pg-add">Добавить</button></div>
         </div>
       </div>
+      <div id="pg-body"></div>
      </section>
 
      <section class="view" id="view-history" hidden>
@@ -657,7 +658,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=202612091851"></script>
-  <script type="module" src="js/main.js?v=202612091851"></script>
+  <script src="config.js?v=202612100707"></script>
+  <script type="module" src="js/main.js?v=202612100707"></script>
 </body>
 </html>
