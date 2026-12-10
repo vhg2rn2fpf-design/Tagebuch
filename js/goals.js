@@ -27,7 +27,7 @@ function goalsFlat(excludeId) {
   const skip = excludeId ? new Set([excludeId, ...goalDescendants(excludeId)]) : new Set();
   const out = [];
   const walk = (pid, depth) => childGoals(pid).forEach(g => {
-    if (skip.has(g.id)) return;
+    if (skip.has(g.id) || g.step) return;
     out.push({ g, depth });
     walk(g.id, depth + 1);
   });
@@ -41,17 +41,24 @@ export function goalPath(id) {
   return parts.join(" › ");
 }
 
+// Прогресс узла: отмеченные шаги и выполнения привязанных задач по расписанию внутри.
+// Узлы с выключенным «Отдельно считать прогресс» не считаются и ничего не показывают.
 function goalProgress(id) {
-  const ids = new Set([id, ...goalDescendants(id)]);
-  const taskIds = new Set(Store.data.tasks.filter(t => (t.goalIds || []).some(g => ids.has(g))).map(t => t.id));
-  const today = dateKey();
+  const g = Store.getGoal(id);
+  if (!g || g.noProgress) return { done: 0, total: 0 };
   let done = 0, total = 0;
-  for (const o of Store.data.occurrences) {
-    if (!taskIds.has(o.taskId) || o.date > today) continue;
-    if (o.status === "done") { done++; total++; }
-    else if (o.status === "skipped") total++;
+  if (g.step) { total = 1; done = g.done ? 1 : 0; }
+  const today = dateKey();
+  const taskIds = new Set(Store.data.tasks.filter(t => (t.goalIds || []).includes(id)).map(t => t.id));
+  if (taskIds.size) {
+    for (const o of Store.data.occurrences) {
+      if (!taskIds.has(o.taskId) || o.date > today) continue;
+      if (o.status === "done") { done++; total++; }
+      else if (o.status === "skipped") total++;
+    }
   }
-  return { tasks: taskIds.size, done, total };
+  for (const c of childGoals(id)) { const p = goalProgress(c.id); done += p.done; total += p.total; }
+  return { done, total };
 }
 
 // Сворачивание/разворачивание ветки с плавной анимацией высоты.
@@ -78,47 +85,65 @@ function toggleGoal(id, wasCollapsed) {
     .finished.then(renderGoals, renderGoals);
 }
 
+// Меню «+»: добавить задачу или шаг внутрь.
+function openAddMenu(btn, parentId) {
+  document.querySelector(".goal-menu")?.remove();
+  const m = el("div", "goal-menu");
+  const mk = (label, step) => {
+    const b = el("button", null, label);
+    b.type = "button";
+    b.addEventListener("click", () => { m.remove(); GoalDialog.open(null, parentId, step); });
+    return b;
+  };
+  m.append(mk("+ Добавить задачу", false), mk("✓ Добавить шаг", true));
+  const r = btn.getBoundingClientRect();
+  m.style.top = r.bottom + scrollY + 4 + "px";
+  m.style.right = Math.max(8, document.documentElement.clientWidth - r.right) + "px";
+  document.body.append(m);
+  const off = e => { if (!m.contains(e.target)) { m.remove(); removeEventListener("pointerdown", off, true); } };
+  setTimeout(() => addEventListener("pointerdown", off, true), 0);
+}
+
 function goalRow(g) {
   const kids = childGoals(g.id);
-  const li = el("li", "goal");
+  const li = el("li", g.step ? "goal is-step" : "goal");
   li.dataset.id = g.id;
-  const row = el("div", "goal-row");
+  const row = el("div", g.done ? "goal-row is-done" : "goal-row");
   row.tabIndex = 0;
   row.setAttribute("role", "button");
 
-  const tog = el("button", "goal-toggle");
-  tog.type = "button";
-  if (kids.length) {
-    const collapsed = collapsedGoals.has(g.id);
-    tog.textContent = "›";
-    tog.classList.toggle("is-open", !collapsed);
-    tog.setAttribute("aria-label", collapsed ? "Развернуть" : "Свернуть");
-    tog.addEventListener("click", e => {
+  if (g.step) {
+    const ck = el("button", g.done ? "goal-check is-on" : "goal-check", g.done ? "✓" : "");
+    ck.type = "button";
+    ck.setAttribute("aria-label", g.done ? "Снять отметку" : "Отметить выполненным");
+    ck.addEventListener("click", e => {
       e.stopPropagation();
-      toggleGoal(g.id, collapsed);
+      g.done = !g.done;
+      Store.save();
+      renderGoals();
     });
+    row.append(ck);
   } else {
-    tog.classList.add("is-leaf");
-    tog.tabIndex = -1;
-    tog.setAttribute("aria-hidden", "true");
+    const tog = el("button", "goal-toggle");
+    tog.type = "button";
+    if (kids.length) {
+      const collapsed = collapsedGoals.has(g.id);
+      tog.textContent = "›";
+      tog.classList.toggle("is-open", !collapsed);
+      tog.setAttribute("aria-label", collapsed ? "Развернуть" : "Свернуть");
+      tog.addEventListener("click", e => { e.stopPropagation(); toggleGoal(g.id, collapsed); });
+    } else {
+      tog.classList.add("is-leaf");
+      tog.tabIndex = -1;
+      tog.setAttribute("aria-hidden", "true");
+    }
+    row.append(tog);
   }
-  row.append(tog);
 
   const body = el("div", "goal-body");
   body.append(el("p", "goal-title", g.title));
-  const p = goalProgress(g.id);
-  const meta = [];
-  if (kids.length) meta.push(`${kids.length} ${plural(kids.length, "подцель", "подцели", "подцелей")}`);
-  if (p.tasks) meta.push(`${p.tasks} ${plural(p.tasks, "задача", "задачи", "задач")}`);
-  if (p.total) meta.push(`выполнено ${p.done} из ${p.total}`);
-  if (meta.length) body.append(el("p", "goal-meta", meta.join(" · ")));
-  if (!p.tasks) {
-    const q = el("button", "link-btn goal-quick-task", "+ добавить задачу");
-    q.type = "button";
-    q.addEventListener("click", e => { e.stopPropagation(); openTaskForm(null, g.id); });
-    body.append(q);
-  }
   if (g.comment) body.append(el("p", "goal-comment", g.comment));
+  const p = g.step ? { total: 0 } : goalProgress(g.id);
   if (p.total) {
     const bar = el("div", "goal-bar");
     const fill = el("span");
@@ -129,12 +154,14 @@ function goalRow(g) {
   row.append(body);
   if (p.total) row.append(el("span", "goal-pct", `${Math.round(p.done / p.total * 100)}%`));
 
-  const add = el("button", "goal-add-sub", "+");
-  add.type = "button";
-  add.title = "Добавить подцель";
-  add.setAttribute("aria-label", `Добавить подцель в «${g.title}»`);
-  add.addEventListener("click", e => { e.stopPropagation(); GoalDialog.open(null, g.id); });
-  row.append(add);
+  if (!g.step) {
+    const add = el("button", "goal-add-sub", "+");
+    add.type = "button";
+    add.title = "Добавить задачу или шаг";
+    add.setAttribute("aria-label", `Добавить в «${g.title}»`);
+    add.addEventListener("click", e => { e.stopPropagation(); openAddMenu(add, g.id); });
+    row.append(add);
+  }
 
   row.addEventListener("click", () => { if (!GoalDrag.justDropped) GoalDialog.open(g.id); });
   GoalDrag.attach(row, g.id);
@@ -163,7 +190,7 @@ export function renderGoals() {
   tree.replaceChildren(...roots.map(goalRow));
   if (!roots.length) {
     const empty = el("li", "empty");
-    empty.append(el("p", null, "Целей пока нет. Цель — то, к чему ведут задачи: «Здоровье», «Немецкий B1»."));
+    empty.append(el("p", null, "Целей пока нет. Цель — то, к чему ведут задачи и шаги: «Здоровье», «Немецкий B1»."));
     const b = el("button", "link-btn", "Добавить первую цель");
     b.type = "button";
     b.addEventListener("click", () => GoalDialog.open(null, null));
@@ -262,7 +289,8 @@ const GoalDrag = {
       if (!st.blocked.has(tid)) {
         const r = row.getBoundingClientRect();
         const k = (y - r.top) / r.height;
-        const mode = k < 0.25 ? "before" : k > 0.75 ? "after" : "into";
+        let mode = k < 0.25 ? "before" : k > 0.75 ? "after" : "into";
+        if (mode === "into" && Store.getGoal(tid).step) mode = k < 0.5 ? "before" : "after";
         st.target = { id: tid, mode };
         if (mode === "into") into = row;
         else line = { left: r.left, width: r.width, top: (mode === "before" ? r.top - 5 : r.bottom + 3) + scrollY };
@@ -385,32 +413,46 @@ export const GoalDialog = {
       renderGoals();
       openTaskForm(null, id);
     });
+    document.getElementById("goal-again").addEventListener("click", () => {
+      const parentId = this.f.parentId.value || null, step = this.step;
+      if (!this.commit()) return;
+      renderGoals();
+      this.open(null, parentId, step);
+    });
     this.form.addEventListener("submit", e => { e.preventDefault(); this.save(); });
   },
 
-  open(id, parentId = null) {
+  open(id, parentId = null, step = false) {
     const g = id ? Store.getGoal(id) : null;
+    this.step = g ? !!g.step : !!step;
+    this.isRoot = g ? !g.parentId : !parentId;
     this.form.reset();
     document.getElementById("goal-error").textContent = "";
-    document.getElementById("goal-dialog-title").textContent = g ? "Цель" : parentId ? "Новая подцель" : "Новая цель";
+    const noun = this.step ? "шаг" : this.isRoot ? "цель" : "задача";
+    const title = this.step ? ["Новый шаг", "Шаг"] : this.isRoot ? ["Новая цель", "Цель"] : ["Новая задача", "Задача"];
+    document.getElementById("goal-dialog-title").textContent = g ? title[1] : title[0];
     document.getElementById("goal-delete").hidden = !g;
+    document.getElementById("goal-again").hidden = !!g;
     this.f.goalId.value = g ? g.id : "";
     this.f.title.value = g ? g.title : "";
     this.f.comment.value = g ? g.comment || "" : "";
+    this.f.trackProgress.checked = g ? !g.noProgress : true;
+    document.getElementById("goal-track").hidden = this.step;
+    document.getElementById("goal-linked").hidden = this.step;
     const opts = goalsFlat(g && g.id);
     fillSelect(this.f.parentId, ["", ...opts.map(o => o.g.id)], v => {
       if (!v) return "— верхний уровень —";
       const o = opts.find(x => x.g.id === v);
-      return `${" ".repeat(o.depth)}${o.g.title}`;
+      return `${" ".repeat(o.depth)}${o.g.title}`;
     });
     this.f.parentId.value = g ? g.parentId || "" : parentId || "";
 
-    // Задачи цели: правим копию, сохраняем по «Сохранить».
+    // Задачи по расписанию: правим копию, сохраняем по «Сохранить».
     this.linked = new Set(g ? Store.data.tasks.filter(t => (t.goalIds || []).includes(g.id)).map(t => t.id) : []);
     document.getElementById("goal-picker").hidden = true;
     this.renderLinked();
-    this.dlg.showModal();
-    document.getElementById("goal-dialog-title").focus({ preventScroll: true });
+    if (!this.dlg.open) this.dlg.showModal();
+    this.f.title.focus({ preventScroll: true });
   },
 
   renderLinked() {
@@ -453,9 +495,15 @@ export const GoalDialog = {
     if (!title) { document.getElementById("goal-error").textContent = "Введите название цели."; this.f.title.focus(); return null; }
     let id = this.f.goalId.value;
     const parentId = this.f.parentId.value || null;
-    if (id) Object.assign(Store.getGoal(id), { title, parentId, comment: this.f.comment.value.trim() });
-    else { id = uid(); Store.data.goals.push({ id, title, parentId, comment: this.f.comment.value.trim() }); }
-    for (const t of Store.data.tasks) {
+    const noProgress = !this.f.trackProgress.checked;
+    if (id) Object.assign(Store.getGoal(id), { title, parentId, comment: this.f.comment.value.trim(), noProgress });
+    else {
+      id = uid();
+      const ng = { id, title, parentId, comment: this.f.comment.value.trim(), noProgress };
+      if (this.step) { ng.step = true; ng.done = false; }
+      Store.data.goals.push(ng);
+    }
+    if (!this.step) for (const t of Store.data.tasks) {
       const has = (t.goalIds ||= []).includes(id);
       if (this.linked.has(t.id) && !has) t.goalIds.push(id);
       if (!this.linked.has(t.id) && has) t.goalIds = t.goalIds.filter(g => g !== id);

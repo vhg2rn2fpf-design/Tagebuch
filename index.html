@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=202612101200">
+  <link rel="stylesheet" href="style.css?v=202612101310">
   <script>
     // Тема применяется до отрисовки, чтобы не было вспышки другого цвета.
     try {
@@ -93,7 +93,7 @@
         <button type="button" class="btn primary small" id="goal-add">+ Цель</button>
       </header>
       <ul class="goal-tree" id="goal-tree"></ul>
-      <p class="goal-hint" id="goal-hint">Цель можно перетащить на другую — станет подцелью. На телефоне — долгое нажатие.</p>
+      <p class="goal-hint" id="goal-hint">Задачу или шаг можно перетащить в другую цель или задачу. На телефоне — долгое нажатие.</p>
      </section>
 
      <section class="view" id="view-page" hidden>
@@ -414,12 +414,16 @@
         <span>Комментарий</span>
         <textarea name="comment" rows="3" maxlength="2000" placeholder="Зачем эта цель, как понять, что достигнута"></textarea>
       </label>
+      <label class="goal-track" id="goal-track">
+        <input type="checkbox" name="trackProgress" checked>
+        <span>Отдельно считать прогресс</span>
+      </label>
       <div class="goal-linked" id="goal-linked">
-        <span class="view-label">Задачи этой цели</span>
+        <span class="view-label">Привязанные задачи по расписанию</span>
         <ul id="goal-tasks"></ul>
         <div class="goal-link-actions">
           <button type="button" class="link-btn" id="goal-new-task">+ новая задача</button>
-          <button type="button" class="link-btn" id="goal-pick-task">Выбрать из существующих</button>
+          <button type="button" class="link-btn" id="goal-pick-task">Привязать из задач</button>
         </div>
         <div class="goal-picker" id="goal-picker" hidden></div>
       </div>
@@ -427,6 +431,7 @@
       <div class="actions">
         <button type="button" class="btn danger" id="goal-delete" hidden>Удалить</button>
         <span class="spacer"></span>
+        <button type="button" class="btn" id="goal-again" title="Сохранить и добавить ещё">+ Ещё</button>
         <button type="button" class="btn" id="goal-cancel">Отмена</button>
         <button type="submit" class="btn primary">Сохранить</button>
       </div>
@@ -657,7 +662,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=202612101200"></script>
-  <script type="module" src="js/main.js?v=202612101200"></script>
+  <script src="config.js?v=202612101310"></script>
+  <script type="module" src="js/main.js?v=202612101310"></script>
 </body>
 </html>

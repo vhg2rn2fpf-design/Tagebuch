@@ -1533,3 +1533,20 @@ body.gated { overflow: hidden; }
 
 /* Цели: быстрое добавление задачи */
 .goal-quick-task { margin-top: 4px; padding: 0; font-size: 13px; }
+
+/* Цели: шаги, меню «+», переключатель прогресса */
+.goal-check { flex: 0 0 auto; width: 24px; height: 24px; margin: 0 6px 0 2px; border-radius: 50%; border: 2px solid var(--line); background: none; color: #fff; font-size: 14px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; transition: background-color .2s, border-color .2s; }
+.goal-check.is-on { background: var(--accent); border-color: var(--accent); }
+.goal-row.is-done .goal-title { text-decoration: line-through; color: var(--muted); }
+.goal-menu { position: absolute; z-index: 60; min-width: 190px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgb(0 0 0 / .2); overflow: hidden; }
+.goal-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; font-size: 16px; padding: 13px 16px; cursor: pointer; }
+.goal-menu button + button { border-top: 1px solid var(--line); }
+.goal-menu button:hover { background: var(--accent-soft); }
+.goal-track { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; cursor: pointer; }
+.goal-track input { width: 18px; height: 18px; accent-color: var(--accent); }
+.goal-track[hidden] { display: none; }
+/* «+» у цели появляется при наведении (на сенсорных экранах всегда виден) */
+@media (hover: hover) {
+  .goal-add-sub { opacity: 0; transition: opacity .15s, border-color .15s; }
+  .goal-row:hover > .goal-add-sub, .goal-row:focus-within > .goal-add-sub, .goal-add-sub:focus-visible { opacity: 1; }
+}
